@@ -1,0 +1,53 @@
+# pressandhold — accent candidate table
+#
+# One file per keyboard layout. This one mirrors the candidate lists macOS
+# shows for the "U.S." (ABC) layout when ApplePressAndHoldEnabled is true.
+#
+# ORDER MATTERS. The candidates appear left-to-right in the popup and are
+# selectable by pressing 1..9, so changing the order changes muscle memory
+# for anyone migrating from a Mac. The lists below were transcribed from
+# observed macOS behaviour (Ventura / Sonoma, U.S. layout).
+#
+# !! HELP WANTED !!
+# The *membership* of each list is believed correct. The *ordering* of a few
+# lists (notably `e`, `s`, `o`) still needs to be confirmed against a real Mac
+# key-by-key. See docs/CONTRIBUTING.md -> "Verifying a layout".
+#
+# Uppercase keys are listed explicitly rather than derived, because the macOS
+# lists are not always a straight uppercasing of the lowercase list (see `s`,
+# where lowercase leads with ß).
+
+schema = 1
+
+[meta]
+id          = "us"
+name        = "U.S. (ABC)"
+description = "Latin accents as offered by macOS on the U.S. keyboard layout"
+# Windows keyboard layout identifiers this table applies to (KLID hex strings).
+# 0409 = English (United States). See docs/ARCHITECTURE.md -> "Layout matching".
+windows_klids = ["00000409", "00020409", "00010409"]
+
+[candidates]
+a = ["à", "á", "â", "ä", "æ", "ã", "å", "ā"]
+c = ["ç", "ć", "č"]
+e = ["è", "é", "ê", "ë", "ē", "ė", "ę"]
+i = ["î", "ï", "í", "ī", "į", "ì"]
+l = ["ł"]
+n = ["ñ", "ń"]
+o = ["ô", "ö", "ò", "ó", "œ", "ø", "ō", "õ"]
+s = ["ß", "ś", "š"]
+u = ["û", "ü", "ù", "ú", "ū"]
+y = ["ÿ"]
+z = ["ž", "ź", "ż"]
+
+A = ["À", "Á", "Â", "Ä", "Æ", "Ã", "Å", "Ā"]
+C = ["Ç", "Ć", "Č"]
+E = ["È", "É", "Ê", "Ë", "Ē", "Ė", "Ę"]
+I = ["Î", "Ï", "Í", "Ī", "Į", "Ì"]
+L = ["Ł"]
+N = ["Ñ", "Ń"]
+O = ["Ô", "Ö", "Ò", "Ó", "Œ", "Ø", "Ō", "Õ"]
+S = ["Ś", "Š"]
+U = ["Û", "Ü", "Ù", "Ú", "Ū"]
+Y = ["Ÿ"]
+Z = ["Ž", "Ź", "Ż"]

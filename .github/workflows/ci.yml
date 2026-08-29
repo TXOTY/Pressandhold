@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  core:
+    name: core (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - run: cargo fmt --check
+      - run: cargo test -p pah-core -p pah-cli
+      - run: cargo clippy -p pah-core -p pah-cli --all-targets -- -D warnings
+
+  windows-backend-typecheck:
+    # `windows-sys` is just type declarations, so the Windows backend can be
+    # fully type-checked on Linux. Catches signature mistakes on every PR,
+    # including from contributors who have no Windows machine.
+    name: windows backend (type-check on linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - run: cargo clippy -p pah-win --features portable-check --all-targets -- -D warnings
+
+  windows-backend-build:
+    name: windows backend (real build)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo build --release -p pah-win
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pressandhold-windows-x64
+          path: |
+            target/release/pressandhold.exe
+            target/release/pah.exe

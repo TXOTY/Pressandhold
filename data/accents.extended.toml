@@ -1,0 +1,34 @@
+# pressandhold — OPTIONAL extended table
+#
+# Candidates macOS does NOT offer on the U.S. layout, but that people
+# frequently ask for. Not loaded unless the user sets
+#   tables = ["us", "extended"]
+# in config.toml. Later tables win on conflicting keys, and a key present here
+# but absent from `us` is simply added.
+#
+# Keep this file strictly additive to `us` — the point of the project is macOS
+# parity by default, with opt-in extras.
+
+schema = 1
+
+[meta]
+id          = "extended"
+name        = "Extended (non-macOS additions)"
+description = "Opt-in candidates beyond macOS parity"
+windows_klids = []
+
+[candidates]
+d = ["ð", "đ"]
+g = ["ğ", "ģ"]
+h = ["ħ"]
+k = ["ķ"]
+r = ["ř", "ŗ"]
+t = ["þ", "ť", "ţ"]
+w = ["ŵ"]
+D = ["Ð", "Đ"]
+G = ["Ğ", "Ģ"]
+H = ["Ħ"]
+K = ["Ķ"]
+R = ["Ř", "Ŗ"]
+T = ["Þ", "Ť", "Ţ"]
+W = ["Ŵ"]
