@@ -1,0 +1,12 @@
+{
+  "name": "pressandhold",
+  "short_name": "pressandhold",
+  "description": "Hold a key for accents on Windows.",
+  "start_url": "/",
+  "display": "browser",
+  "background_color": "#131318",
+  "theme_color": "#2F6FED",
+  "icons": [
+    { "src": "/apple-touch-icon.png", "sizes": "180x180", "type": "image/png" }
+  ]
+}

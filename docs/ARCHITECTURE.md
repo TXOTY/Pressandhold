@@ -37,13 +37,24 @@ macOS does the same thing: hold `a` and you can see the plain `a` sitting
 there under the popup.
 
 The cost is that committing a candidate means a `Backspace`, which is
-destructive in the wrong place. Two consequences:
+destructive in the wrong place. Three consequences:
 
 - Auto-repeats of the held key must be swallowed, or there is more than one
   character to delete and we would only remove one.
 - In an application that treats `Backspace` specially (a vim-mode editor in
   normal mode, a terminal at a shell prompt with no line editing), the replace
   can misfire. That is what `excluded-apps` is for.
+- **The target must be re-verified before injecting.** Between the menu opening
+  and the user choosing, they can click elsewhere, select a paragraph, or switch
+  application. A blind `Backspace` there deletes text nobody asked to delete —
+  an entire selection, in the worst case — and drops the accent into the wrong
+  window. `focus.rs` snapshots the foreground window, the caret-owning window
+  and the caret's screen position when the menu opens, and `App::replace`
+  injects nothing if any of them moved.
+
+  This is the single most important safety property in the Windows backend, and
+  it is the one that does not exist on Linux at all: an IBus engine commits from
+  a preedit buffer, so there is no destructive edit to guard.
 
 ## Auto-repeat suppression
 

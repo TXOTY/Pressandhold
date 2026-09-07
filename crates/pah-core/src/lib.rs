@@ -11,7 +11,7 @@ pub mod event;
 pub mod machine;
 pub mod table;
 
-pub use config::{Config, Mode};
+pub use config::{config_path, Config, Mode};
 pub use event::{Action, Event, KeyEvent, KeySym, Mods, Response, Verdict};
 pub use machine::Machine;
 pub use table::{AccentTable, TableError};

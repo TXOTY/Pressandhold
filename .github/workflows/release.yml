@@ -1,0 +1,47 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test --locked -p pah-core -p pah-cli
+      - run: cargo build --locked --release --workspace
+
+      - name: Stage and checksum
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory dist | Out-Null
+          Copy-Item target/release/pressandhold.exe dist/
+          Copy-Item target/release/pah.exe dist/
+          Copy-Item README.md, SECURITY.md, CHANGELOG.md, LICENSE-MIT, LICENSE-APACHE dist/
+          Get-FileHash dist/*.exe -Algorithm SHA256 |
+            ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } |
+            Set-Content dist/SHA256SUMS.txt
+          Compress-Archive -Path dist/* -DestinationPath pressandhold-windows-x64.zip
+
+      # Ties the binary to this repo, commit and workflow. Verifiable by anyone
+      # with `gh attest verify`. Not a substitute for code signing, but it is
+      # the strongest provenance available without a certificate.
+      - uses: actions/attest-build-provenance@v1
+        with:
+          subject-path: dist/*.exe
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          prerelease: ${{ contains(github.ref_name, 'beta') || contains(github.ref_name, 'rc') }}
+          body_path: CHANGELOG.md
+          files: |
+            pressandhold-windows-x64.zip
+            dist/SHA256SUMS.txt

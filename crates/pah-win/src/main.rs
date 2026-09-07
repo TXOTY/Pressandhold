@@ -29,6 +29,9 @@ compile_error!("pah-win currently supports 64-bit Windows only (see src/main.rs)
 mod app;
 #[cfg(any(windows, feature = "portable-check"))]
 #[cfg_attr(not(windows), allow(dead_code))]
+mod focus;
+#[cfg(any(windows, feature = "portable-check"))]
+#[cfg_attr(not(windows), allow(dead_code))]
 mod inject;
 #[cfg(any(windows, feature = "portable-check"))]
 #[cfg_attr(not(windows), allow(dead_code))]

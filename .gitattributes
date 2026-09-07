@@ -1,0 +1,22 @@
+# Keep line endings LF everywhere.
+#
+# Git on Windows often has core.autocrlf=true, which rewrites files to CRLF on
+# checkout. For a shell script that is fatal and the error is unhelpful —
+# `bash: scripts/bootstrap-github.sh: /usr/bin/env^M: bad interpreter` — and it
+# only shows up for the contributor unlucky enough to be on Windows.
+* text=auto eol=lf
+
+*.sh   text eol=lf
+*.py   text eol=lf
+*.rs   text eol=lf
+*.toml text eol=lf
+*.yml  text eol=lf
+*.md   text eol=lf
+*.html text eol=lf
+
+# _headers and _redirects are read by the host; a stray CR would end up inside
+# a header value.
+docs/_headers   text eol=lf
+docs/_redirects text eol=lf
+
+*.png binary

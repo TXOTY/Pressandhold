@@ -1,0 +1,21 @@
+# Short links, so a message can say "pressandhold.dev/download" instead of a
+# forty-character GitHub URL. Read by Cloudflare Pages and Netlify; GitHub
+# Pages ignores this file.
+#
+# 302 rather than 301 on everything that points at GitHub: the destinations are
+# someone else's URLs and a permanent redirect is cached in browsers more or
+# less forever.
+
+/download    https://github.com/__REPO__/releases/latest   302
+/releases    https://github.com/__REPO__/releases          302
+/source      https://github.com/__REPO__                   302
+/github      https://github.com/__REPO__                   302
+/issues      https://github.com/__REPO__/issues            302
+/security    https://github.com/__REPO__/blob/main/SECURITY.md   302
+/changelog   https://github.com/__REPO__/blob/main/CHANGELOG.md  302
+/contribute  https://github.com/__REPO__/blob/main/docs/CONTRIBUTING.md  302
+
+# Section anchors people are likely to be sent to directly.
+/install     /#install    302
+/faq         /#faq        302
+/help        /#help       302

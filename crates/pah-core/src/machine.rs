@@ -32,6 +32,7 @@ enum State {
         code: u32,
         candidates: Vec<String>,
         selected: usize,
+        opened_at: u64,
     },
 }
 
@@ -82,6 +83,9 @@ impl Machine {
     pub fn pending_hold_deadline(&self) -> Option<u64> {
         match self.state {
             State::Holding { since, .. } => Some(since + self.config.hold_ms),
+            State::Menu { opened_at, .. } if self.config.menu_timeout_ms > 0 => {
+                Some(opened_at + self.config.menu_timeout_ms)
+            }
             _ => None,
         }
     }
@@ -239,6 +243,14 @@ impl Machine {
     }
 
     fn on_tick(&mut self, at: u64) -> Vec<Action> {
+        if let State::Menu { opened_at, .. } = self.state {
+            let timeout = self.config.menu_timeout_ms;
+            if timeout > 0 && at.saturating_sub(opened_at) >= timeout {
+                self.state = State::Idle;
+                return vec![Action::HideMenu];
+            }
+            return Vec::new();
+        }
         let State::Holding { code, base, since } = self.state else {
             return Vec::new();
         };
@@ -255,6 +267,7 @@ impl Machine {
             code,
             candidates: candidates.clone(),
             selected: 0,
+            opened_at: at,
         };
         vec![Action::ShowMenu {
             candidates,

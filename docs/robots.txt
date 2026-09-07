@@ -1,0 +1,9 @@
+User-agent: *
+Allow: /
+
+# The markdown files in this directory exist for GitHub, not for search
+# results — served raw they are just walls of plain text.
+Disallow: /ARCHITECTURE.md
+Disallow: /CONTRIBUTING.md
+
+Sitemap: https://__SITE__/sitemap.xml

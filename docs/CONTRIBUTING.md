@@ -68,6 +68,31 @@ Start with `docs/ARCHITECTURE.md` — "Linux: why an input method engine".
 The IBus backend reuses `pah-core` unchanged; the work is the engine
 plumbing and the popup, not the behaviour.
 
+## Anything that touches keystrokes
+
+Read [SECURITY.md](../SECURITY.md) first. Three rules that are not negotiable,
+because they are the basis on which anyone agrees to run this:
+
+1. **No keystroke may be logged, stored, or transmitted.** Not to a file, not to
+   stdout, not to a crash reporter, not "just in debug builds". A CI job fails
+   the build if a networking symbol or crate appears anywhere in the tree; do not
+   work around it.
+2. **Never inject without verifying the target.** `App::replace` re-checks the
+   window and caret before sending a `Backspace`. A change that bypasses that
+   check is a change that deletes users' text.
+3. **The hook callback must stay fast.** Windows removes a hook that exceeds
+   `LowLevelHooksTimeout` (300 ms), and until it does, every keystroke on the
+   machine waits for us. No blocking cross-process calls, no I/O, no COM.
+
+Two more that will bite you in review:
+
+- **Do not panic on the hook path.** Release sets `panic = "abort"`, and
+  unwinding out of `extern "system"` aborts anyway — so an `unwrap` in the wrong
+  place takes the process down mid-keystroke and the user's keyboard goes strange
+  with no explanation. Prefer `get()` and a graceful fallback over indexing.
+- **Fail closed.** When something is unknown — an unparseable config, an app we
+  cannot inspect — the safe answer is "do nothing", not "do the intrusive thing".
+
 ## Style
 
 - Comments explain *why*, not *what*. If a line needs a comment saying what it

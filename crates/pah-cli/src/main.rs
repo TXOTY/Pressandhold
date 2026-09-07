@@ -10,11 +10,9 @@
 //! Unlike macOS, changes take effect immediately: the daemon watches the
 //! config file, so there is no "restart the app / log out" step.
 
-mod paths;
-
 use std::process::ExitCode;
 
-use pah_core::{AccentTable, Config, Mode};
+use pah_core::{config_path, AccentTable, Config, Mode};
 
 const USAGE: &str = "\
 pressandhold — macOS-style press-and-hold accents for Windows and Linux
@@ -73,7 +71,7 @@ fn run(argv: &[&str]) -> Result<String, String> {
             ))
         }
         ["reset"] => {
-            let path = paths::config_path();
+            let path = config_path().ok_or("could not work out where the config lives")?;
             match std::fs::remove_file(&path) {
                 Ok(()) => Ok(format!("removed {}", path.display())),
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
@@ -83,7 +81,10 @@ fn run(argv: &[&str]) -> Result<String, String> {
             }
         }
         ["show"] => Ok(load()?.to_toml().trim_end().to_string()),
-        ["path"] => Ok(paths::config_path().display().to_string()),
+        ["path"] => Ok(config_path()
+            .ok_or("could not work out where the config lives")?
+            .display()
+            .to_string()),
         ["tables"] => Ok(list_tables()),
         ["table", id] => show_table(id),
         [cmd, ..] => Err(format!("unknown command \"{cmd}\" — try `pah help`")),
@@ -99,7 +100,7 @@ fn parse_bool(value: &str) -> Result<bool, String> {
 }
 
 fn load() -> Result<Config, String> {
-    let path = paths::config_path();
+    let path = config_path().ok_or("could not work out where the config lives")?;
     match std::fs::read_to_string(&path) {
         Ok(text) => {
             Config::from_toml(&text).map_err(|e| format!("{} is not valid: {e}", path.display()))
@@ -109,14 +110,22 @@ fn load() -> Result<Config, String> {
     }
 }
 
+/// Write via a temporary file and rename.
+///
+/// The daemon polls this file's mtime once a second, so a plain `fs::write`
+/// gives it a window in which it can read a half-written file, fail to parse
+/// it, and stand down. A rename is atomic, so the daemon sees either the old
+/// config or the new one.
 fn save(config: &Config) -> Result<(), String> {
-    let path = paths::config_path();
+    let path = config_path().ok_or("could not work out where the config lives")?;
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)
             .map_err(|e| format!("could not create {}: {e}", parent.display()))?;
     }
-    std::fs::write(&path, config.to_toml())
-        .map_err(|e| format!("could not write {}: {e}", path.display()))
+    let tmp = path.with_extension("toml.tmp");
+    std::fs::write(&tmp, config.to_toml())
+        .map_err(|e| format!("could not write {}: {e}", tmp.display()))?;
+    std::fs::rename(&tmp, &path).map_err(|e| format!("could not replace {}: {e}", path.display()))
 }
 
 fn list_tables() -> String {

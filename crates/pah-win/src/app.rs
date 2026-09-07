@@ -3,11 +3,14 @@
 use std::cell::RefCell;
 
 use pah_core::{Action, Config, Event, Machine, Verdict};
-use windows_sys::Win32::Foundation::CloseHandle;
+use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HANDLE};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows_sys::Win32::Security::GetTokenInformation;
+use windows_sys::Win32::Security::{TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY};
 use windows_sys::Win32::System::SystemInformation::GetTickCount64;
 use windows_sys::Win32::System::Threading::{
-    OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION,
+    CreateMutexW, GetCurrentProcess, OpenProcess, OpenProcessToken, QueryFullProcessImageNameW,
+    PROCESS_QUERY_LIMITED_INFORMATION,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, DispatchMessageW, GetForegroundWindow, GetMessageW, GetWindowThreadProcessId,
@@ -16,6 +19,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     WM_TIMER,
 };
 
+use crate::focus::{self, Focus};
 use crate::inject;
 use crate::keys;
 use crate::popup::Popup;
@@ -36,8 +40,16 @@ struct App {
     settings: Settings,
     config: Config,
     /// Foreground window we last resolved to an executable name, so we do not
-    /// open a process handle on every keystroke.
-    last_foreground: HWND,
+    /// open a process handle on every keystroke. The PID is cached alongside
+    /// the HWND because Windows recycles window handles: without it, a new
+    /// window inheriting a closed excluded app's handle value would keep the
+    /// stale suspension state.
+    last_foreground: (HWND, u32),
+    /// Where the base character was typed, captured when the menu opened.
+    /// Committing sends a Backspace, so it must not fire if the target moved.
+    menu_origin: Option<Focus>,
+    /// Cached per foreground window; the password check is not cached.
+    excluded_app: bool,
     hold_timer_armed: bool,
 }
 
@@ -45,7 +57,75 @@ thread_local! {
     static APP: RefCell<Option<App>> = const { RefCell::new(None) };
 }
 
+/// Diagnostics that must never take the process down.
+///
+/// `eprintln!` panics when the write fails, and `panic = "abort"` turns that
+/// into a dead keyboard hook. A windowless build (which the module docs invite)
+/// has no stderr at all.
+pub fn note(msg: &str) {
+    use std::io::Write;
+    let _ = writeln!(std::io::stderr(), "pressandhold: {msg}");
+}
+
+/// Refuse to run with administrator rights.
+///
+/// Elevated, the hook would see and be able to inject into *everything* at
+/// high integrity, including credential prompts inside elevated apps. The
+/// natural reason someone would try this — "it doesn't work in my admin
+/// console" — is precisely the case where the extra reach is dangerous, and
+/// the same instinct leads to `uiAccess="true"`, which is a UIPI bypass.
+fn is_elevated() -> bool {
+    unsafe {
+        let mut token: HANDLE = std::ptr::null_mut();
+        if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) == 0 {
+            return false;
+        }
+        let mut elevation = TOKEN_ELEVATION { TokenIsElevated: 0 };
+        let mut size = 0u32;
+        let ok = GetTokenInformation(
+            token,
+            TokenElevation,
+            &mut elevation as *mut _ as *mut core::ffi::c_void,
+            std::mem::size_of::<TOKEN_ELEVATION>() as u32,
+            &mut size,
+        );
+        CloseHandle(token);
+        ok != 0 && elevation.TokenIsElevated != 0
+    }
+}
+
+/// Two instances would each open a menu and each inject on commit — two
+/// backspaces and two accents, so one extra character deleted from the
+/// document every single time. With no tray icon and no window, double-clicking
+/// the exe twice is an easy mistake to make.
+fn claim_single_instance() -> bool {
+    unsafe {
+        let name: Vec<u16> = "Local\\pressandhold-singleton\0".encode_utf16().collect();
+        let handle = CreateMutexW(std::ptr::null(), 1, name.as_ptr());
+        // Deliberately leaked: the mutex must outlive this function and is
+        // released by the OS when the process exits.
+        !handle.is_null() && GetLastError() != ERROR_ALREADY_EXISTS
+    }
+}
+
 pub fn run() -> Result<(), String> {
+    if is_elevated() && !std::env::args().any(|a| a == "--allow-elevated") {
+        return Err(
+            "refusing to run as administrator. An elevated keyboard hook can \
+                    read and inject into elevated windows, including credential prompts. \
+                    Run it as your normal user; pass --allow-elevated only if you have \
+                    read SECURITY.md and mean it."
+                .into(),
+        );
+    }
+    if !claim_single_instance() {
+        return Err(
+            "another copy of pressandhold is already running. Two hooks would \
+                    each inject on commit, deleting an extra character every time."
+                .into(),
+        );
+    }
+
     let mut settings = Settings::new();
     let config = settings.load();
     let table = Settings::table_for(&config);
@@ -73,7 +153,9 @@ pub fn run() -> Result<(), String> {
             popup,
             settings,
             config,
-            last_foreground: std::ptr::null_mut(),
+            last_foreground: (std::ptr::null_mut(), 0),
+            menu_origin: None,
+            excluded_app: false,
             hold_timer_armed: false,
         });
     });
@@ -141,13 +223,42 @@ impl App {
                 Action::ShowMenu {
                     candidates,
                     selected,
-                } => self.popup.show(candidates, selected),
+                } => {
+                    let origin = Focus::capture();
+                    let anchor = origin.anchor();
+                    self.menu_origin = Some(origin);
+                    self.popup.show(candidates, selected, anchor);
+                }
                 Action::MoveSelection { selected } => self.popup.set_selected(selected),
-                Action::HideMenu => self.popup.hide(),
-                Action::Replace { backspaces, text } => inject::replace(backspaces, &text),
+                Action::HideMenu => {
+                    self.menu_origin = None;
+                    self.popup.hide();
+                }
+                Action::Replace { backspaces, text } => self.replace(backspaces, &text),
             }
         }
         self.sync_hold_timer();
+    }
+
+    /// Commit a candidate — but only into the thing that produced the base
+    /// character.
+    ///
+    /// This is the guard that keeps a feature from becoming a data-loss bug.
+    /// `Replace` sends a Backspace before it sends the accent, and between the
+    /// menu opening and the user choosing, they may have clicked elsewhere,
+    /// selected a paragraph, or switched application entirely. Blind
+    /// injection there deletes text nobody asked to delete — a whole selection,
+    /// in the worst case — and drops the accent into the wrong window.
+    fn replace(&mut self, backspaces: u8, text: &str) {
+        match self.menu_origin.take() {
+            Some(origin) if origin.still_current() => inject::replace(backspaces, text),
+            Some(_) => {
+                // Silently doing nothing is the right call: the alternative is
+                // destroying text in a window the user never pointed us at.
+                note("target moved while the menu was open; nothing was inserted");
+            }
+            None => {}
+        }
     }
 
     /// Arm a one-shot timer for exactly as long as the pending hold needs,
@@ -176,16 +287,24 @@ impl App {
         }
     }
 
-    /// Suspend the machine while an excluded application is in front.
+    /// Suspend the machine while an excluded application is in front, or
+    /// while the focused control looks like a password box.
     fn refresh_suspension(&mut self) {
         let hwnd = unsafe { GetForegroundWindow() };
-        if hwnd == self.last_foreground {
-            return;
+        let mut pid: u32 = 0;
+        unsafe { GetWindowThreadProcessId(hwnd, &mut pid) };
+
+        if (hwnd, pid) != self.last_foreground {
+            self.last_foreground = (hwnd, pid);
+            self.excluded_app = foreground_exe(hwnd)
+                .map(|exe| self.config.excludes(&exe))
+                .unwrap_or(false);
         }
-        self.last_foreground = hwnd;
-        let excluded = foreground_exe(hwnd)
-            .map(|exe| self.config.excludes(&exe))
-            .unwrap_or(false);
+
+        // Checked every key-down rather than cached: focus moves between
+        // controls inside one window without the foreground window changing,
+        // which is exactly how you get from a username box to a password box.
+        let excluded = self.excluded_app || focus::focused_field_is_password();
         let actions = self.machine.set_suspended(excluded);
         for action in actions {
             if let Action::HideMenu = action {
@@ -209,15 +328,22 @@ fn foreground_exe(hwnd: HWND) -> Option<String> {
         if handle.is_null() {
             return None;
         }
-        let mut buf = [0u16; 260];
-        let mut len = buf.len() as u32;
-        let ok = QueryFullProcessImageNameW(handle, 0, buf.as_mut_ptr(), &mut len);
-        CloseHandle(handle);
-        if ok == 0 {
-            return None;
+        // Windows paths can exceed MAX_PATH. A short buffer here fails, and
+        // the caller reads that as "not excluded" — so a game installed deep
+        // in a long path would silently lose its exclusion, which is the one
+        // case exclusions exist for.
+        let mut buf = vec![0u16; 512];
+        let mut path = None;
+        for _ in 0..2 {
+            let mut len = buf.len() as u32;
+            if QueryFullProcessImageNameW(handle, 0, buf.as_mut_ptr(), &mut len) != 0 {
+                path = Some(String::from_utf16_lossy(&buf[..len as usize]));
+                break;
+            }
+            buf = vec![0u16; 32_768];
         }
-        let path = String::from_utf16_lossy(&buf[..len as usize]);
-        path.rsplit(['\\', '/']).next().map(|s| s.to_string())
+        CloseHandle(handle);
+        path?.rsplit(['\\', '/']).next().map(|s| s.to_string())
     }
 }
 
@@ -240,7 +366,7 @@ unsafe extern "system" fn hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -
         return CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam);
     }
 
-    let key = keys::classify(info.vkCode, info.scanCode);
+    let key = keys::classify(info.vkCode, info.scanCode, is_down);
     let at = now_ms();
 
     let verdict = APP.with(|slot| {

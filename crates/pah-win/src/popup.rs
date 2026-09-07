@@ -5,23 +5,25 @@
 //! focus away from whatever the user is typing into, and it is the one part
 //! that has to survive on a machine with no runtime installed.
 
-use windows_sys::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows_sys::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows_sys::Win32::Graphics::Gdi::InvalidateRect;
+use windows_sys::Win32::Graphics::Gdi::ValidateRect;
 use windows_sys::Win32::Graphics::Gdi::{
     BeginPaint, CreateFontW, CreatePen, CreateSolidBrush, DeleteObject, DrawTextW, EndPaint,
     FillRect, GetDC, GetDeviceCaps, ReleaseDC, RoundRect, SelectObject, SetBkMode, SetTextColor,
     DT_CENTER, DT_SINGLELINE, DT_VCENTER, FW_NORMAL, FW_SEMIBOLD, LOGPIXELSY, PAINTSTRUCT,
     PS_SOLID, TRANSPARENT,
 };
-use windows_sys::Win32::Graphics::Gdi::{ClientToScreen, InvalidateRect};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::UI::WindowsAndMessaging::GetClientRect;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, GetForegroundWindow, GetGUIThreadInfo,
-    GetWindowLongPtrW, GetWindowThreadProcessId, LoadCursorW, RegisterClassW, SetWindowLongPtrW,
-    SetWindowPos, ShowWindow, GUITHREADINFO, GWLP_USERDATA, HWND_TOPMOST, IDC_ARROW,
-    SWP_NOACTIVATE, SW_HIDE, SW_SHOWNOACTIVATE, WM_PAINT, WNDCLASSW, WS_EX_NOACTIVATE,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, LoadCursorW, RegisterClassW,
+    SetWindowDisplayAffinity, SetWindowPos, ShowWindow, HWND_TOPMOST, IDC_ARROW, SWP_NOACTIVATE,
+    SW_HIDE, SW_SHOWNOACTIVATE, WDA_EXCLUDEFROMCAPTURE, WM_PAINT, WNDCLASSW, WS_EX_NOACTIVATE,
     WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
-use windows_sys::Win32::UI::WindowsAndMessaging::{GetClientRect, GetCursorPos, GetWindowRect};
+
+use std::cell::RefCell;
 
 const CLASS_NAME: &str = "PressAndHoldCandidatePopup";
 
@@ -46,17 +48,29 @@ fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
-/// State the window procedure needs. Owned by `Popup`, pointed to from
-/// `GWLP_USERDATA`.
+/// State the window procedure needs.
+///
+/// This used to be a `Box` whose raw address was parked in `GWLP_USERDATA`.
+/// Two problems with that: the pointer was derived from a shared borrow and
+/// then written through a `&mut`, which is aliasing UB under Stacked Borrows;
+/// and `GWLP_USERDATA` is readable cross-process by anything that can
+/// `FindWindowW` our fixed class name, so it handed every process on the
+/// desktop a valid heap address out of a process with 20 `unsafe` blocks in
+/// it — a free ASLR defeat. A thread-local costs nothing and has neither
+/// problem, because the window and its procedure live on the same thread.
+#[derive(Default)]
 struct PaintState {
     candidates: Vec<String>,
     selected: usize,
     scale: f32,
 }
 
+thread_local! {
+    static PAINT: RefCell<PaintState> = RefCell::new(PaintState { scale: 1.0, ..Default::default() });
+}
+
 pub struct Popup {
     hwnd: HWND,
-    state: Box<PaintState>,
     visible: bool,
 }
 
@@ -99,15 +113,14 @@ impl Popup {
                 return Err("could not create the popup window".into());
             }
 
-            let state = Box::new(PaintState {
-                candidates: Vec::new(),
-                selected: 0,
-                scale: 1.0,
-            });
-            SetWindowLongPtrW(hwnd, GWLP_USERDATA, &*state as *const PaintState as isize);
+            // Keep the popup out of screen shares and recordings. It renders
+            // a character the user is currently typing, which in a password
+            // field is exactly the character you least want on a Teams call.
+            // Windows 10 2004+; older builds just ignore it.
+            SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE);
+
             Ok(Self {
                 hwnd,
-                state,
                 visible: false,
             })
         }
@@ -118,7 +131,7 @@ impl Popup {
         self.hwnd
     }
 
-    pub fn show(&mut self, candidates: Vec<String>, selected: usize) {
+    pub fn show(&mut self, candidates: Vec<String>, selected: usize, anchor: (i32, i32)) {
         if candidates.is_empty() {
             return;
         }
@@ -126,11 +139,16 @@ impl Popup {
         let width = ((candidates.len() as i32 * CELL_W) + PAD * 2) as f32 * scale;
         let height = (CELL_H + PAD * 2) as f32 * scale;
 
-        self.state.candidates = candidates;
-        self.state.selected = selected;
-        self.state.scale = scale;
+        // Scoped so the borrow is released before any Win32 call that could
+        // dispatch a message back into `wndproc`.
+        PAINT.with(|p| {
+            let mut state = p.borrow_mut();
+            state.candidates = candidates;
+            state.selected = selected;
+            state.scale = scale;
+        });
 
-        let (cx, cy) = caret_anchor();
+        let (cx, cy) = anchor;
         let x = cx - (width as i32) / 2;
         let y = cy - height as i32 - (GAP_ABOVE_CARET as f32 * scale) as i32;
 
@@ -151,13 +169,18 @@ impl Popup {
     }
 
     pub fn set_selected(&mut self, selected: usize) {
-        self.state.selected = selected;
+        PAINT.with(|p| p.borrow_mut().selected = selected);
         unsafe {
             InvalidateRect(self.hwnd, std::ptr::null(), 1);
         }
     }
 
     pub fn hide(&mut self) {
+        // Drop the candidate list even if the window was already hidden. It
+        // records the last accent-bearing character the user held, and with
+        // `panic = "abort"` a crash produces a dump that Windows may offer to
+        // send to Microsoft.
+        PAINT.with(|p| p.borrow_mut().candidates.clear());
         if !self.visible {
             return;
         }
@@ -173,43 +196,6 @@ impl Drop for Popup {
         unsafe {
             DestroyWindow(self.hwnd);
         }
-    }
-}
-
-/// Where the text cursor is, in screen coordinates.
-///
-/// `GetGUIThreadInfo` gives us the caret rectangle of the foreground thread,
-/// which is right in Win32 and WinForms apps. Electron, Qt and most browsers
-/// do not publish a caret there, so we fall back to the mouse pointer and then
-/// to the centre of the foreground window — the same degradation every other
-/// IME on Windows lives with.
-fn caret_anchor() -> (i32, i32) {
-    unsafe {
-        let hwnd = GetForegroundWindow();
-        let tid = GetWindowThreadProcessId(hwnd, std::ptr::null_mut());
-        let mut info: GUITHREADINFO = std::mem::zeroed();
-        info.cbSize = std::mem::size_of::<GUITHREADINFO>() as u32;
-        if GetGUIThreadInfo(tid, &mut info) != 0 && !info.hwndCaret.is_null() {
-            let r: RECT = info.rcCaret;
-            let mut pt = POINT {
-                x: r.left,
-                y: r.top,
-            };
-            if ClientToScreen(info.hwndCaret, &mut pt) != 0 {
-                return (pt.x, pt.y);
-            }
-        }
-
-        let mut pt = POINT { x: 0, y: 0 };
-        if GetCursorPos(&mut pt) != 0 {
-            return (pt.x, pt.y);
-        }
-
-        let mut r: RECT = std::mem::zeroed();
-        if !hwnd.is_null() && GetWindowRect(hwnd, &mut r) != 0 {
-            return ((r.left + r.right) / 2, (r.top + r.bottom) / 2);
-        }
-        (100, 100)
     }
 }
 
@@ -231,9 +217,19 @@ fn dpi_scale() -> f32 {
 
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     if msg == WM_PAINT {
-        let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const PaintState;
-        if !ptr.is_null() {
-            paint(hwnd, &*ptr);
+        // A borrow can only fail if a paint is somehow re-entered. Validating
+        // the region is essential either way: returning 0 with the region
+        // still dirty makes Windows regenerate WM_PAINT immediately and the
+        // message loop spins at 100% CPU forever.
+        let painted = PAINT.with(|p| match p.try_borrow() {
+            Ok(state) => {
+                paint(hwnd, &state);
+                true
+            }
+            Err(_) => false,
+        });
+        if !painted {
+            ValidateRect(hwnd, std::ptr::null());
         }
         return 0;
     }

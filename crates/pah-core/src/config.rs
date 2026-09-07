@@ -42,6 +42,14 @@ pub struct Config {
     pub hold_ms: u64,
     /// Whether arrow-key selection wraps at the ends. macOS clamps.
     pub wrap_selection: bool,
+    /// Close an open menu after this long with no interaction, in
+    /// milliseconds. `0` disables the timeout.
+    ///
+    /// macOS has no such timeout, but macOS also cannot lose track of the
+    /// window you were typing into. Here, a menu left open while you switch to
+    /// an elevated window is invisible to the hook and would otherwise sit
+    /// there indefinitely, ready to commit into whatever you focus next.
+    pub menu_timeout_ms: u64,
     /// Accent tables to load, in order. Later entries override earlier ones.
     pub tables: Vec<String>,
     /// Executable names (case-insensitive, no path) where press-and-hold is
@@ -56,6 +64,7 @@ impl Default for Config {
             mode: Mode::AccentMenu,
             hold_ms: 500,
             wrap_selection: false,
+            menu_timeout_ms: 5_000,
             tables: vec!["us".to_string()],
             excluded_apps: default_excluded_apps(),
         }
@@ -69,6 +78,25 @@ fn default_excluded_apps() -> Vec<String> {
         .iter()
         .map(|s| s.to_string())
         .collect()
+}
+
+/// `%APPDATA%\\pressandhold\\config.toml` on Windows,
+/// `$XDG_CONFIG_HOME/pressandhold/config.toml` (or `~/.config/...`) elsewhere.
+///
+/// Both the daemon and the CLI call this. They used to have separate copies
+/// that had already drifted — the daemon's fell back to the *current working
+/// directory*, which would have let a config file sitting next to the exe
+/// (in Downloads, say) drive a global keyboard hook.
+pub fn config_path() -> Option<std::path::PathBuf> {
+    let dir = if cfg!(windows) {
+        std::env::var_os("APPDATA").map(std::path::PathBuf::from)?
+    } else {
+        match std::env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty()) {
+            Some(xdg) => std::path::PathBuf::from(xdg),
+            None => std::path::PathBuf::from(std::env::var_os("HOME")?).join(".config"),
+        }
+    };
+    Some(dir.join("pressandhold").join("config.toml"))
 }
 
 impl Config {

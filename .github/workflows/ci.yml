@@ -5,6 +5,9 @@ on:
     branches: [main]
   pull_request:
 
+env:
+  CARGO_TERM_COLOR: always
+
 jobs:
   core:
     name: core (${{ matrix.os }})
@@ -19,8 +22,8 @@ jobs:
         with:
           components: clippy, rustfmt
       - run: cargo fmt --check
-      - run: cargo test -p pah-core -p pah-cli
-      - run: cargo clippy -p pah-core -p pah-cli --all-targets -- -D warnings
+      - run: cargo test --locked -p pah-core -p pah-cli
+      - run: cargo clippy --locked -p pah-core -p pah-cli --all-targets -- -D warnings
 
   windows-backend-typecheck:
     # `windows-sys` is just type declarations, so the Windows backend can be
@@ -33,18 +36,67 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
-      - run: cargo clippy -p pah-win --features portable-check --all-targets -- -D warnings
+      - run: cargo clippy --locked -p pah-win --features portable-check --all-targets -- -D warnings
 
-  windows-backend-build:
-    name: windows backend (real build)
+  no-network:
+    # SECURITY.md claims this program opens no sockets. That claim is worth
+    # nothing if nobody checks it, and it is exactly the sort of thing a
+    # well-meaning dependency bump breaks silently.
+    name: no network code
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: no networking in our own sources
+        run: |
+          ! grep -rnE 'std::net|TcpStream|UdpSocket|reqwest|ureq|hyper|curl' crates/ \
+            || (echo "networking symbol found — SECURITY.md says there is none" && exit 1)
+      - name: no networking crates in the lockfile
+        run: |
+          ! grep -qiE '^name = "(reqwest|hyper|ureq|curl|isahc|surf|tokio|async-std|native-tls|rustls)"' Cargo.lock \
+            || (echo "a networking crate entered the dependency tree" && exit 1)
+
+  site:
+    # The site's CSP names each inline script by SHA-256 hash, so it is a
+    # function of the page. Forget to regenerate it and the page still looks
+    # fine while its JavaScript is silently refused — which is precisely the
+    # kind of breakage nobody notices until a visitor reports a dead button.
+    name: site
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: _headers matches the page
+        run: python3 scripts/csp-headers.py --check
+      - name: install Playwright
+        run: |
+          pip install playwright
+          playwright install --with-deps chromium
+      - name: the page works under its own CSP
+        run: python3 scripts/verify-page.py
+      - name: no unfilled placeholders in the deployed site
+        run: |
+          # The pattern is assembled rather than written out, because
+          # bootstrap-github.sh rewrites every literal occurrence of the
+          # placeholders in the tree — including, otherwise, this check.
+          PAT="__""SITE__|__""REPO__"
+          ! grep -rnE "$PAT" docs/ \
+            || (echo "docs/ still has placeholders — run scripts/bootstrap-github.sh" && exit 1)
+
+  build:
+    name: windows build
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - run: cargo build --release -p pah-win
+      # The whole workspace, not just pah-win: shipping the hook without
+      # `pah.exe` would give people a global keyboard hook and no off switch.
+      - run: cargo build --locked --release --workspace
       - uses: actions/upload-artifact@v4
         with:
           name: pressandhold-windows-x64
           path: |
             target/release/pressandhold.exe
             target/release/pah.exe
+          if-no-files-found: error

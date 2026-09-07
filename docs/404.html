@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Not found — pressandhold</title>
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#2F6FED">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232F6FED'/%3E%3Ctext x='16' y='23' font-family='Georgia,serif' font-size='20' fill='white' text-anchor='middle'%3Eá%3C/text%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400;6..72,500&family=Public+Sans:wght@400;500&family=JetBrains+Mono:wght@400;700&display=swap">
+<style>
+:root {
+  --ink: #17171C;
+  --ink-soft: #4A4A57;
+  --ink-faint: #74748A;
+  --paper: #F1F0F4;
+  --surface: #FFFFFF;
+  --line: #D9D8E1;
+  --accent: #2F6FED;
+  --accent-ink: #1B3F91;
+  --keycap: #FBFBFD;
+  --keycap-edge: #C9C7D3;
+  --keycap-ink: #26262E;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --ink: #EDECF3; --ink-soft: #B4B2C2; --ink-faint: #85839A;
+    --paper: #131318; --surface: #1B1B22; --line: #32323E;
+    --accent: #6E9BFF; --accent-ink: #A8C2FF;
+    --keycap: #2A2A33; --keycap-edge: #3D3D4A; --keycap-ink: #EDECF3;
+  }
+}
+:root[data-theme="dark"] {
+  --ink: #EDECF3; --ink-soft: #B4B2C2; --ink-faint: #85839A;
+  --paper: #131318; --surface: #1B1B22; --line: #32323E;
+  --accent: #6E9BFF; --accent-ink: #A8C2FF;
+  --keycap: #2A2A33; --keycap-edge: #3D3D4A; --keycap-ink: #EDECF3;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 2rem;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: "Public Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  line-height: 1.6;
+  text-align: center;
+}
+.keys { display: flex; gap: .5rem; justify-content: center; margin-bottom: 2rem; }
+.key {
+  width: 3.6rem; height: 3.6rem;
+  display: grid; place-items: center;
+  border-radius: 10px;
+  background: var(--keycap);
+  border: 1px solid var(--keycap-edge);
+  border-bottom-width: 3px;
+  color: var(--keycap-ink);
+  font-family: "Newsreader", Georgia, serif;
+  font-size: 1.6rem;
+}
+.key--lost { color: var(--ink-faint); background: transparent; border-style: dashed; border-bottom-width: 1px; }
+h1 {
+  font-family: "Newsreader", Georgia, serif;
+  font-weight: 500;
+  font-size: clamp(1.8rem, 5vw, 2.6rem);
+  margin: 0 0 .6rem;
+}
+p { margin: 0 0 1.6rem; color: var(--ink-soft); max-width: 34rem; }
+code {
+  font-family: "JetBrains Mono", ui-monospace, Consolas, monospace;
+  font-size: .85em;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: .1em .4em;
+}
+a.btn {
+  display: inline-block;
+  background: var(--accent);
+  color: #fff;
+  text-decoration: none;
+  font-weight: 500;
+  padding: .68rem 1.2rem;
+  border-radius: 8px;
+}
+a.btn:hover { background: var(--accent-ink); }
+a.btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+small { display: block; margin-top: 1.6rem; color: var(--ink-faint); font-size: .85rem; }
+small a { color: var(--ink-soft); }
+</style>
+</head>
+<body>
+<main>
+  <div class="keys" aria-hidden="true">
+    <span class="key">4</span>
+    <span class="key key--lost">?</span>
+    <span class="key">4</span>
+  </div>
+  <h1>No candidate at that address</h1>
+  <p>Whatever you were after isn't here. If you followed a link from somewhere,
+     it may have moved when the project was renamed.</p>
+  <a class="btn" href="/">Back to the start</a>
+  <small>
+    Looking for the <a href="/download">download</a>,
+    the <a href="/security">security notes</a>,
+    or the <a href="/source">source</a>?
+  </small>
+</main>
+</body>
+</html>

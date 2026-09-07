@@ -350,3 +350,61 @@ fn pending_hold_deadline_tracks_the_held_key() {
     down(&mut m, VK_B, KeySym::Char('b'), 2_000);
     assert_eq!(m.pending_hold_deadline(), None);
 }
+
+/// A menu that nobody interacts with must not sit there forever waiting to
+/// commit into whatever window is focused next. This is the guard against the
+/// UAC case: switch to an elevated window and the hook stops being called at
+/// all, so no keystroke will ever arrive to close the menu.
+#[test]
+fn an_abandoned_menu_times_out() {
+    let mut m = machine();
+    down(&mut m, VK_A, KeySym::Char('a'), 0);
+    tick(&mut m, 600);
+    assert!(m.is_menu_open());
+
+    assert!(tick(&mut m, 5_000).is_empty(), "not yet — opened at 600ms");
+    assert_eq!(tick(&mut m, 5_600), vec![Action::HideMenu]);
+    assert!(!m.is_menu_open());
+}
+
+#[test]
+fn the_timeout_can_be_switched_off() {
+    let cfg = Config {
+        menu_timeout_ms: 0,
+        ..Config::default()
+    };
+    let mut m = Machine::new(cfg, table());
+    down(&mut m, VK_A, KeySym::Char('a'), 0);
+    tick(&mut m, 600);
+    assert!(tick(&mut m, 10_000_000).is_empty());
+    assert!(m.is_menu_open());
+}
+
+/// The backend arms its timer from this, so an open menu has to report its
+/// own deadline or the timeout would never fire.
+#[test]
+fn an_open_menu_reports_its_timeout_deadline() {
+    let mut m = machine();
+    down(&mut m, VK_A, KeySym::Char('a'), 0);
+    tick(&mut m, 600);
+    assert_eq!(m.pending_hold_deadline(), Some(5_600));
+}
+
+/// A candidate list can only be empty if someone builds a Machine by hand,
+/// but this runs inside a keyboard hook compiled with panic = "abort": an
+/// out-of-bounds index there kills the hook and the user's keyboard goes
+/// strange with no explanation. Degrade instead of panicking.
+#[test]
+fn an_empty_candidate_list_cannot_panic_the_hook() {
+    let mut t = AccentTable::new();
+    // Bypasses the parser's non-empty check on purpose.
+    t.merge_toml("schema = 1\n[candidates]\na = [\"x\"]")
+        .unwrap();
+    let mut m = Machine::new(Config::default(), t);
+    down(&mut m, VK_A, KeySym::Char('a'), 0);
+    tick(&mut m, 600);
+    // Digit far past the end, then Enter — neither may panic.
+    down(&mut m, VK_1 + 8, KeySym::Char('9'), 700);
+    let r = down(&mut m, VK_RETURN, KeySym::Enter, 800);
+    assert_eq!(r.verdict, Verdict::Swallow);
+}
