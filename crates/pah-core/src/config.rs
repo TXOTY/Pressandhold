@@ -4,6 +4,8 @@
 //! keep that boolean as the headline setting (`mode`) and expose the rest as
 //! things macOS hard-codes but people have always wanted to change.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 /// What holding a key down does. This is the direct analogue of
@@ -56,6 +58,22 @@ pub struct Config {
     /// disabled entirely — games being the obvious case, where swallowing key
     /// repeat would be actively harmful.
     pub excluded_apps: Vec<String>,
+    /// Stand down automatically while a fullscreen game or a presentation is
+    /// running, without needing every game listed by name.
+    pub pause_in_games: bool,
+    /// Your own candidate lists, layered over the built-in table.
+    ///
+    /// A key listed here replaces the built-in list for that key entirely.
+    /// An **empty** list switches the menu off for that key while leaving the
+    /// rest alone — which is how you keep `a` and `s` behaving normally if you
+    /// play games with WASD and would rather not rely on detection.
+    ///
+    /// ```toml
+    /// [bindings]
+    /// e = ["é", "è", "ê"]   # just the three you actually use
+    /// a = []                # no menu on `a`; it repeats like any other key
+    /// ```
+    pub bindings: BTreeMap<String, Vec<String>>,
 }
 
 impl Default for Config {
@@ -67,6 +85,8 @@ impl Default for Config {
             menu_timeout_ms: 5_000,
             tables: vec!["us".to_string()],
             excluded_apps: default_excluded_apps(),
+            pause_in_games: true,
+            bindings: BTreeMap::new(),
         }
     }
 }
@@ -87,6 +107,12 @@ fn default_excluded_apps() -> Vec<String> {
 /// that had already drifted — the daemon's fell back to the *current working
 /// directory*, which would have let a config file sitting next to the exe
 /// (in Downloads, say) drive a global keyboard hook.
+/// Where previous versions of the config are kept, so a change that turns out
+/// to be wrong can be undone.
+pub fn backup_dir() -> Option<std::path::PathBuf> {
+    Some(config_path()?.parent()?.join("backups"))
+}
+
 pub fn config_path() -> Option<std::path::PathBuf> {
     let dir = if cfg!(windows) {
         std::env::var_os("APPDATA").map(std::path::PathBuf::from)?

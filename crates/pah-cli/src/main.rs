@@ -12,7 +12,7 @@
 
 use std::process::ExitCode;
 
-use pah_core::{config_path, AccentTable, Config, Mode};
+use pah_core::{backup_dir, config_path, AccentTable, Config, Mode};
 
 const USAGE: &str = "\
 pressandhold — macOS-style press-and-hold accents for Windows and Linux
@@ -29,6 +29,19 @@ COMMANDS:
     path                    Print the config file path
     tables                  List the accent tables built into this binary
     table <id>              Print one table's candidates
+
+  Changing what a key offers:
+    bindings                Show which keys you have customised
+    bind <key> <chars...>   Set your own candidates, in order
+                            e.g. pah bind e é è ê
+    bind <key> off          No menu on that key — it just repeats.
+                            Useful for a and s if you play games with WASD.
+    unbind <key>            Go back to the built-in list for that key
+
+  Changing your mind:
+    history                 List saved versions of your settings
+    undo                    Go back to the version before your last change
+
     help                    Show this message
 
 The `get`/`set`/`reset` trio mirrors `defaults read|write|delete
@@ -87,6 +100,11 @@ fn run(argv: &[&str]) -> Result<String, String> {
             .to_string()),
         ["tables"] => Ok(list_tables()),
         ["table", id] => show_table(id),
+        ["bindings"] => show_bindings(),
+        ["bind", key, rest @ ..] if !rest.is_empty() => bind(key, rest),
+        ["unbind", key] => unbind(key),
+        ["history"] => history(),
+        ["undo"] => undo(),
         [cmd, ..] => Err(format!("unknown command \"{cmd}\" — try `pah help`")),
     }
 }
@@ -117,15 +135,154 @@ fn load() -> Result<Config, String> {
 /// it, and stand down. A rename is atomic, so the daemon sees either the old
 /// config or the new one.
 fn save(config: &Config) -> Result<(), String> {
+    snapshot()?;
     let path = config_path().ok_or("could not work out where the config lives")?;
+    write_atomically(&path, &config.to_toml())
+}
+
+fn write_atomically(path: &std::path::Path, text: &str) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)
             .map_err(|e| format!("could not create {}: {e}", parent.display()))?;
     }
     let tmp = path.with_extension("toml.tmp");
-    std::fs::write(&tmp, config.to_toml())
-        .map_err(|e| format!("could not write {}: {e}", tmp.display()))?;
-    std::fs::rename(&tmp, &path).map_err(|e| format!("could not replace {}: {e}", path.display()))
+    std::fs::write(&tmp, text).map_err(|e| format!("could not write {}: {e}", tmp.display()))?;
+    std::fs::rename(&tmp, path).map_err(|e| format!("could not replace {}: {e}", path.display()))
+}
+
+/// Every write keeps the previous version, so a change that turns out to be
+/// wrong is one command away from being undone.
+fn snapshot() -> Result<(), String> {
+    let path = config_path().ok_or("could not work out where the config lives")?;
+    if !path.exists() {
+        return Ok(());
+    }
+    let dir = backup_dir().ok_or("could not work out where backups go")?;
+    std::fs::create_dir_all(&dir)
+        .map_err(|e| format!("could not create {}: {e}", dir.display()))?;
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    std::fs::copy(&path, dir.join(format!("config-{stamp}.toml")))
+        .map_err(|e| format!("could not back up the config: {e}"))?;
+    Ok(())
+}
+
+fn saved_versions() -> Result<Vec<std::path::PathBuf>, String> {
+    let dir = backup_dir().ok_or("could not work out where backups go")?;
+    let Ok(read) = std::fs::read_dir(&dir) else {
+        return Ok(Vec::new());
+    };
+    let mut files: Vec<_> = read
+        .filter_map(|e| e.ok())
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x == "toml"))
+        .collect();
+    files.sort();
+    Ok(files)
+}
+
+fn history() -> Result<String, String> {
+    let files = saved_versions()?;
+    if files.is_empty() {
+        return Ok("No saved versions yet — nothing has been changed.".to_string());
+    }
+    let mut out = String::from("Saved versions, oldest first. `pah undo` restores the last one.\n");
+    for f in &files {
+        out.push_str(&format!(
+            "  {}\n",
+            f.file_name().unwrap_or_default().to_string_lossy()
+        ));
+    }
+    Ok(out.trim_end().to_string())
+}
+
+fn undo() -> Result<String, String> {
+    let mut files = saved_versions()?;
+    let newest = files
+        .pop()
+        .ok_or("Nothing has been changed yet, so there is nothing to undo.")?;
+    let text = std::fs::read_to_string(&newest)
+        .map_err(|e| format!("could not read {}: {e}", newest.display()))?;
+    Config::from_toml(&text)
+        .map_err(|e| format!("the saved version is not valid, so it was not restored: {e}"))?;
+    // Snapshot the current state first, so undo is itself undoable.
+    snapshot()?;
+    let path = config_path().ok_or("could not work out where the config lives")?;
+    write_atomically(&path, &text)?;
+    Ok(format!(
+        "Restored the settings from before your last change ({}).\nRun `pah undo` again to step back further.",
+        newest.file_name().unwrap_or_default().to_string_lossy()
+    ))
+}
+
+fn parse_key(key: &str) -> Result<String, String> {
+    let mut chars = key.chars();
+    match (chars.next(), chars.next()) {
+        (Some(_), None) => Ok(key.to_string()),
+        _ => Err(format!(
+            "\"{key}\" is not a single key. Bind one character at a time, e.g. `pah bind e é è ê`"
+        )),
+    }
+}
+
+fn bind(key: &str, values: &[&str]) -> Result<String, String> {
+    let key = parse_key(key)?;
+    let mut config = load()?;
+
+    // `off` reads better than an empty list on a command line, and it is the
+    // thing people actually want for a and s when they play games.
+    let off = values.len() == 1 && values[0].eq_ignore_ascii_case("off");
+    let candidates: Vec<String> = if off {
+        Vec::new()
+    } else {
+        values.iter().map(|s| s.to_string()).collect()
+    };
+    if candidates.len() > 9 {
+        return Err(format!(
+            "{} candidates given, but only the first nine are reachable by number key",
+            candidates.len()
+        ));
+    }
+
+    config.bindings.insert(key.clone(), candidates.clone());
+    save(&config)?;
+    Ok(if off {
+        format!("'{key}' will now just repeat, like any other key.")
+    } else {
+        format!("'{key}' now offers: {}", candidates.join(" "))
+    })
+}
+
+fn unbind(key: &str) -> Result<String, String> {
+    let key = parse_key(key)?;
+    let mut config = load()?;
+    if config.bindings.remove(&key).is_none() {
+        return Ok(format!("'{key}' was not customised; nothing to undo."));
+    }
+    save(&config)?;
+    Ok(format!("'{key}' is back to the built-in list."))
+}
+
+fn show_bindings() -> Result<String, String> {
+    let config = load()?;
+    if config.bindings.is_empty() {
+        return Ok(
+            "No custom bindings — every key uses the built-in list.\nSee them with `pah table us`."
+                .to_string(),
+        );
+    }
+    let mut out = String::from("Your customised keys:\n");
+    for (key, list) in &config.bindings {
+        if list.is_empty() {
+            out.push_str(&format!("  {key}   (menu off — the key just repeats)\n"));
+        } else {
+            out.push_str(&format!("  {key}   {}\n", list.join(" ")));
+        }
+    }
+    out.push_str("\n`pah unbind <key>` restores one; `pah undo` reverses your last change.");
+    Ok(out)
 }
 
 fn list_tables() -> String {
@@ -176,6 +333,15 @@ mod tests {
     #[test]
     fn help_is_the_default_output() {
         assert!(run(&[]).unwrap().contains("USAGE"));
+    }
+
+    #[test]
+    fn a_key_must_be_a_single_character() {
+        assert_eq!(parse_key("e").unwrap(), "e");
+        assert_eq!(parse_key("é").unwrap(), "é");
+        let err = parse_key("ae").unwrap_err();
+        assert!(err.contains("single key"), "{err}");
+        assert!(parse_key("").is_err());
     }
 
     #[test]

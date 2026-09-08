@@ -82,3 +82,55 @@ fn multi_character_keys_are_rejected() {
         .unwrap_err();
     assert!(err.to_string().contains("exactly one character"));
 }
+
+#[test]
+fn a_binding_replaces_the_built_in_list() {
+    let mut t = AccentTable::new();
+    t.merge_toml(include_str!("../../../data/accents.us.toml"))
+        .unwrap();
+    let overrides: std::collections::BTreeMap<String, Vec<String>> =
+        [("e".to_string(), vec!["é".to_string(), "è".to_string()])]
+            .into_iter()
+            .collect();
+    assert!(t.apply_overrides(overrides.iter()).is_empty());
+    assert_eq!(t.candidates('e').unwrap(), ["é", "è"]);
+    // Untouched keys keep the built-in list.
+    assert_eq!(t.candidates('a').unwrap().len(), 8);
+}
+
+/// The escape hatch for anyone who plays games with WASD: switch off the menu
+/// for one letter without switching off the feature.
+#[test]
+fn an_empty_binding_switches_a_key_off() {
+    let mut t = AccentTable::new();
+    t.merge_toml(include_str!("../../../data/accents.us.toml"))
+        .unwrap();
+    let overrides: std::collections::BTreeMap<String, Vec<String>> =
+        [("a".to_string(), vec![]), ("s".to_string(), vec![])]
+            .into_iter()
+            .collect();
+    assert!(t.apply_overrides(overrides.iter()).is_empty());
+    assert!(t.candidates('a').is_none());
+    assert!(t.candidates('s').is_none());
+    assert!(
+        t.candidates('e').is_some(),
+        "only the listed keys are affected"
+    );
+}
+
+#[test]
+fn a_bad_binding_is_reported_not_ignored() {
+    let mut t = AccentTable::new();
+    t.merge_toml(include_str!("../../../data/accents.us.toml"))
+        .unwrap();
+    let overrides: std::collections::BTreeMap<String, Vec<String>> = [
+        ("ae".to_string(), vec!["x".to_string()]),
+        ("e".to_string(), (1..=12).map(|i| i.to_string()).collect()),
+    ]
+    .into_iter()
+    .collect();
+    let problems = t.apply_overrides(overrides.iter());
+    assert_eq!(problems.len(), 2, "both problems reported: {problems:?}");
+    assert!(problems.iter().any(|p| p.contains("exactly one character")));
+    assert!(problems.iter().any(|p| p.contains("only the first nine")));
+}

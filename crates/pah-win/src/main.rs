@@ -29,6 +29,9 @@ compile_error!("pah-win currently supports 64-bit Windows only (see src/main.rs)
 mod app;
 #[cfg(any(windows, feature = "portable-check"))]
 #[cfg_attr(not(windows), allow(dead_code))]
+mod autostart;
+#[cfg(any(windows, feature = "portable-check"))]
+#[cfg_attr(not(windows), allow(dead_code))]
 mod focus;
 #[cfg(any(windows, feature = "portable-check"))]
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -42,6 +45,9 @@ mod popup;
 #[cfg(any(windows, feature = "portable-check"))]
 #[cfg_attr(not(windows), allow(dead_code))]
 mod settings;
+#[cfg(any(windows, feature = "portable-check"))]
+#[cfg_attr(not(windows), allow(dead_code))]
+mod tray;
 
 #[cfg(windows)]
 fn main() {

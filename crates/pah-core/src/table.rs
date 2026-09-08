@@ -92,6 +92,41 @@ impl AccentTable {
         Ok(raw.meta)
     }
 
+    /// Layer the user's own bindings over the built-in lists.
+    ///
+    /// A key with candidates replaces the built-in list; a key with an **empty**
+    /// list removes it, which is how someone switches the menu off for one
+    /// letter without switching off the feature.
+    ///
+    /// Unparseable keys are reported rather than ignored: a binding that
+    /// silently does nothing is worse than one that says why.
+    pub fn apply_overrides<'a, I>(&mut self, overrides: I) -> Vec<String>
+    where
+        I: IntoIterator<Item = (&'a String, &'a Vec<String>)>,
+    {
+        let mut problems = Vec::new();
+        for (key, list) in overrides {
+            let mut chars = key.chars();
+            let (Some(base), None) = (chars.next(), chars.next()) else {
+                problems.push(format!("binding \"{key}\" must be exactly one character"));
+                continue;
+            };
+            if list.is_empty() {
+                self.map.remove(&base);
+            } else if list.len() > 9 {
+                problems.push(format!(
+                    "binding for '{base}' has {} candidates; only the first nine are \
+                     reachable by number key",
+                    list.len()
+                ));
+                self.map.insert(base, list.clone());
+            } else {
+                self.map.insert(base, list.clone());
+            }
+        }
+        problems
+    }
+
     pub fn candidates(&self, base: char) -> Option<&[String]> {
         self.map.get(&base).map(|v| v.as_slice())
     }

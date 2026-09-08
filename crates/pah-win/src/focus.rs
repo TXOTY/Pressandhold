@@ -5,9 +5,12 @@
 
 use windows_sys::Win32::Foundation::{HWND, POINT, RECT};
 use windows_sys::Win32::Graphics::Gdi::ClientToScreen;
+use windows_sys::Win32::UI::Shell::{
+    SHQueryUserNotificationState, QUNS_BUSY, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN,
+};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GetCursorPos, GetForegroundWindow, GetGUIThreadInfo, GetWindowLongPtrW, GetWindowRect,
-    GetWindowThreadProcessId, GUITHREADINFO, GWL_STYLE,
+    GetClassNameW, GetCursorPos, GetForegroundWindow, GetGUIThreadInfo, GetWindowLongPtrW,
+    GetWindowRect, GetWindowThreadProcessId, GUITHREADINFO, GWL_STYLE,
 };
 
 /// Edit-control style bit. Not re-exported by `windows-sys` under a name we
@@ -61,15 +64,31 @@ impl Focus {
 
     /// Is it still safe to inject into this target?
     ///
-    /// Conservative on purpose. When the caret position is unknown we can only
-    /// compare windows, so a mouse click that moves the caret *within* the same
-    /// control is undetectable — that limitation is documented in SECURITY.md
-    /// rather than papered over here.
-    pub fn still_current(&self) -> bool {
+    /// Returns `Ok(())` or the reason it refused, so `--debug` can say which
+    /// check failed instead of leaving a silent no-op.
+    ///
+    /// The window checks are hard requirements. The caret position is compared
+    /// **only when both snapshots have one**: an application can stop
+    /// publishing a caret between the menu opening and the choice being made
+    /// (a blink, a repaint, a control that recreates its caret), and treating
+    /// that as "the target moved" refuses a perfectly good commit — which the
+    /// user experiences as the feature simply not working.
+    ///
+    /// The cost is that when an app never publishes a caret (Chromium,
+    /// Electron, Qt), a mouse click that moves the caret *within the same
+    /// control* is undetectable. That is documented in SECURITY.md.
+    pub fn still_current(&self) -> Result<(), &'static str> {
         let now = Focus::capture();
-        self.foreground == now.foreground
-            && self.caret_owner == now.caret_owner
-            && self.caret == now.caret
+        if self.foreground != now.foreground {
+            return Err("the foreground window changed");
+        }
+        if self.caret_owner != now.caret_owner {
+            return Err("keyboard focus moved to another control");
+        }
+        match (self.caret, now.caret) {
+            (Some(a), Some(b)) if a != b => Err("the text cursor moved"),
+            _ => Ok(()),
+        }
     }
 
     /// Where to anchor the popup, in screen coordinates.
@@ -98,6 +117,13 @@ impl Focus {
 /// WPF and Qt draw their own text and expose nothing here, and a terminal at a
 /// `sudo` prompt is undetectable by any means at all. Treat a `false` as
 /// "unknown", not "safe" — see SECURITY.md.
+///
+/// The class-name check is not decoration. The low 16 bits of a window's style
+/// are **class-specific**: `ES_PASSWORD` is `0x0020` for an edit control, but
+/// that same bit means something else entirely on a button, a list box, or any
+/// custom class. Reading it blind produces false positives, and a false
+/// positive here silently disables the whole feature for that window — which
+/// looks exactly like the program being broken.
 pub fn focused_field_is_password() -> bool {
     unsafe {
         let Some(info) = gui_thread_info(GetForegroundWindow()) else {
@@ -106,9 +132,81 @@ pub fn focused_field_is_password() -> bool {
         if info.hwndFocus.is_null() {
             return false;
         }
+        if !is_edit_class(info.hwndFocus) {
+            return false;
+        }
         // A cross-process read of a window style. Cheap, and allowed by UIPI
         // in this direction.
         GetWindowLongPtrW(info.hwndFocus, GWL_STYLE) & ES_PASSWORD != 0
+    }
+}
+
+/// True for the window classes where the low style bits really do mean the
+/// edit-control styles: `Edit`, and the RichEdit family.
+unsafe fn is_edit_class(hwnd: HWND) -> bool {
+    let mut buf = [0u16; 64];
+    let n = GetClassNameW(hwnd, buf.as_mut_ptr(), buf.len() as i32);
+    if n <= 0 {
+        return false;
+    }
+    let class = String::from_utf16_lossy(&buf[..n as usize]);
+    class.eq_ignore_ascii_case("Edit") || class.to_ascii_uppercase().starts_with("RICHEDIT")
+}
+
+/// Is the machine in a state where a popup would be unwelcome — a fullscreen
+/// game, or a presentation?
+///
+/// This is what makes games work without anyone maintaining a list of game
+/// executables. Holding `a` or `e` to move or cast in a fullscreen game must
+/// never open a menu or swallow the key repeat, and the shell already knows
+/// when something is running fullscreen Direct3D.
+///
+/// It also covers presentations, screen shares and Focus Assist, which is the
+/// same instinct: the user is doing something where a popup appearing over
+/// their screen is at best an embarrassment.
+pub fn should_stand_down() -> bool {
+    unsafe {
+        let mut state = 0;
+        if SHQueryUserNotificationState(&mut state) != 0 {
+            // S_OK is 0; anything else means we could not tell. Do not guess.
+            return false;
+        }
+        matches!(
+            state,
+            QUNS_RUNNING_D3D_FULL_SCREEN | QUNS_PRESENTATION_MODE | QUNS_BUSY
+        )
+    }
+}
+
+/// A short, non-identifying description of the current focus, for `--debug`.
+///
+/// Deliberately reports window handles and the focused control's class — never
+/// any character the user typed. SECURITY.md promises no keystroke reaches a
+/// logging call, and a debug mode is not an exception to that.
+pub fn describe() -> String {
+    unsafe {
+        let fg = GetForegroundWindow();
+        let (focus, class) = match gui_thread_info(fg) {
+            Some(info) if !info.hwndFocus.is_null() => {
+                let mut buf = [0u16; 64];
+                let n = GetClassNameW(info.hwndFocus, buf.as_mut_ptr(), buf.len() as i32);
+                let class = if n > 0 {
+                    String::from_utf16_lossy(&buf[..n as usize])
+                } else {
+                    "?".to_string()
+                };
+                (info.hwndFocus, class)
+            }
+            _ => (std::ptr::null_mut(), "none".to_string()),
+        };
+        let caret = Focus::capture().caret;
+        format!(
+            "foreground={fg:?} focus={focus:?} class={class} caret={}",
+            match caret {
+                Some((x, y)) => format!("{x},{y}"),
+                None => "not published".to_string(),
+            }
+        )
     }
 }
 

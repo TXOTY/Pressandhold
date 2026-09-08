@@ -1,5 +1,50 @@
 # Changelog
 
+## 0.1.0-beta.2
+
+### Fixed
+
+- **Pressing a number typed the digit instead of choosing a candidate.** The
+  suspension check ran on every key-down, including the digit that selects from
+  an open menu. When it flipped to "suspended" it reset the machine, the menu
+  closed, and the digit was forwarded as ordinary text. Suspension is no longer
+  re-evaluated while a menu is on screen.
+- **The password-field check misfired.** It read the `ES_PASSWORD` style bit on
+  whatever window had focus — but the low 16 bits of a window style are
+  *class-specific*, so that bit means something else entirely on a button, a
+  list box, or any custom control. A false positive silently disabled the whole
+  feature. The check now applies only to `Edit` and RichEdit classes, where the
+  bit means what we think it means.
+- **Committing a candidate could refuse for no good reason.** The target check
+  compared the caret position even when one of the two snapshots had no caret to
+  report, which some applications do transiently. Caret position is now compared
+  only when both snapshots have one; the window checks are unchanged.
+- Refusing to commit now says *why* on the console instead of doing nothing.
+
+### Added
+
+- **A tray icon.** Toggle the accent menu, toggle Start with Windows, open the
+  settings file, undo your last change, and quit. For a program that reads every
+  keystroke, a visible one-click off switch is a security feature, not a
+  convenience — SECURITY.md listed its absence as a real gap.
+- **Start with Windows**, as a per-user `Run` entry. No elevation, no installer,
+  no service, and it shows up in Task Manager's Startup tab so it can be turned
+  off without us.
+- **Automatic stand-down in fullscreen games and presentations**, via
+  `SHQueryUserNotificationState`. Holding a key to move or cast no longer opens
+  a popup, without anyone maintaining a list of game executables. Off with
+  `pause-in-games = false`.
+- **Your own key bindings.** A `[bindings]` section, or `pah bind e é è ê` from
+  a terminal. `pah bind a off` switches the menu off for one key while leaving
+  the rest alone — which is the belt-and-braces answer for WASD if you would
+  rather not rely on game detection.
+- **Rollback.** Every settings change snapshots the previous version; `pah
+  history` lists them and `pah undo` steps back, including undoing an undo. The
+  tray has the same thing. Changing a binding should not feel risky.
+- `--debug` explains what the hook decided and why a commit was refused. It
+  reports window handles, control classes and decisions — **never a character
+  you typed**. The promise in SECURITY.md has no debug-mode exemption.
+
 ## 0.1.0-beta.1
 
 First public build. Windows only; Linux is designed but not started.

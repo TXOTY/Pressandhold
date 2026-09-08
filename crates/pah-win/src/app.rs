@@ -2,7 +2,7 @@
 
 use std::cell::RefCell;
 
-use pah_core::{Action, Config, Event, Machine, Verdict};
+use pah_core::{Action, Config, Event, Machine, Mode, Verdict};
 use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HANDLE};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::Security::GetTokenInformation;
@@ -12,18 +12,21 @@ use windows_sys::Win32::System::Threading::{
     CreateMutexW, GetCurrentProcess, OpenProcess, OpenProcessToken, QueryFullProcessImageNameW,
     PROCESS_QUERY_LIMITED_INFORMATION,
 };
+use windows_sys::Win32::UI::Shell::ShellExecuteW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, DispatchMessageW, GetForegroundWindow, GetMessageW, GetWindowThreadProcessId,
     KillTimer, SetTimer, SetWindowsHookExW, TranslateMessage, UnhookWindowsHookEx, KBDLLHOOKSTRUCT,
-    LLKHF_INJECTED, MSG, WH_KEYBOARD_LL, WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP,
-    WM_TIMER,
+    LLKHF_INJECTED, MSG, SW_SHOWNORMAL, WH_KEYBOARD_LL, WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN,
+    WM_SYSKEYUP, WM_TIMER,
 };
 
+use crate::autostart;
 use crate::focus::{self, Focus};
 use crate::inject;
 use crate::keys;
 use crate::popup::Popup;
 use crate::settings::Settings;
+use crate::tray::{Command, Tray};
 
 const TIMER_HOLD: usize = 1;
 const TIMER_CONFIG: usize = 2;
@@ -50,11 +53,31 @@ struct App {
     menu_origin: Option<Focus>,
     /// Cached per foreground window; the password check is not cached.
     excluded_app: bool,
+    tray: Option<Tray>,
     hold_timer_armed: bool,
 }
 
 thread_local! {
     static APP: RefCell<Option<App>> = const { RefCell::new(None) };
+}
+
+/// Whether `--debug` was passed. Read on the hook path, so it is an atomic
+/// rather than anything that could block.
+static DEBUG: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn debug_enabled() -> bool {
+    DEBUG.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Verbose diagnostics, off unless `--debug` is passed.
+///
+/// **Never pass a typed character to this.** SECURITY.md promises that no
+/// keystroke reaches a print or logging call, and a debug mode does not get an
+/// exemption — window handles, control classes and decisions only.
+pub fn debug(msg: &str) {
+    if debug_enabled() {
+        note(&format!("[debug] {msg}"));
+    }
 }
 
 /// Diagnostics that must never take the process down.
@@ -109,6 +132,21 @@ fn claim_single_instance() -> bool {
 }
 
 pub fn run() -> Result<(), String> {
+    let args: Vec<String> = std::env::args().collect();
+    if args.iter().any(|a| a == "--debug") {
+        DEBUG.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+    if args.iter().any(|a| a == "--help" || a == "-h") {
+        println!(
+            "pressandhold {}\n\n\
+             USAGE:\n    pressandhold [--debug] [--allow-elevated]\n\n\
+             --debug            explain what the hook decides, and why a commit was refused\n\
+             --allow-elevated   run as administrator anyway (read SECURITY.md first)\n\n\
+             Settings live in the tray icon, or run `pah` to change them from a terminal.",
+            env!("CARGO_PKG_VERSION")
+        );
+        return Ok(());
+    }
     if is_elevated() && !std::env::args().any(|a| a == "--allow-elevated") {
         return Err(
             "refusing to run as administrator. An elevated keyboard hook can \
@@ -146,6 +184,15 @@ pub fn run() -> Result<(), String> {
     let popup = Popup::create()?;
     let timer_hwnd = popup.hwnd();
     let machine = Machine::new(config.clone(), table);
+    let tray = match Tray::create(timer_hwnd, config.mode.as_bool()) {
+        Ok(t) => Some(t),
+        Err(e) => {
+            // Not fatal — the daemon still works from the CLI — but say so,
+            // because without the tray there is no visible off switch.
+            note(&format!("{e}; running without a tray icon"));
+            None
+        }
+    };
 
     APP.with(|slot| {
         *slot.borrow_mut() = Some(App {
@@ -156,6 +203,7 @@ pub fn run() -> Result<(), String> {
             last_foreground: (std::ptr::null_mut(), 0),
             menu_origin: None,
             excluded_app: false,
+            tray,
             hold_timer_armed: false,
         });
     });
@@ -176,6 +224,12 @@ pub fn run() -> Result<(), String> {
         while GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) > 0 {
             if msg.message == WM_TIMER {
                 on_timer(msg.wParam);
+                continue;
+            }
+            if Tray::is_menu_request(msg.message, msg.lParam) {
+                if on_tray_click() {
+                    break;
+                }
                 continue;
             }
             TranslateMessage(&msg);
@@ -216,6 +270,98 @@ fn on_timer(id: WPARAM) {
     });
 }
 
+/// Handle a click on the tray icon. Returns true when the user chose Quit.
+fn on_tray_click() -> bool {
+    APP.with(|slot| {
+        let mut guard = slot.borrow_mut();
+        let Some(app) = guard.as_mut() else {
+            return false;
+        };
+        let Some(tray) = app.tray.as_ref() else {
+            return false;
+        };
+
+        let autostart_on = autostart::is_enabled();
+        match tray.show_menu(app.config.mode.as_bool(), autostart_on) {
+            Command::ToggleMode => {
+                let mode = Mode::from_bool(!app.config.mode.as_bool());
+                app.config.mode = mode;
+                let actions = app.machine.set_config(app.config.clone());
+                app.apply(actions);
+                if let Some(t) = app.tray.as_ref() {
+                    t.update(mode.as_bool());
+                }
+                // Persist, so the choice survives a restart. The daemon's own
+                // file watcher will see this write and reload; that is
+                // harmless, it lands on the same values.
+                if let Err(e) = app.settings.save(&app.config) {
+                    note(&e);
+                }
+                false
+            }
+            Command::ToggleAutostart => {
+                if let Err(e) = autostart::set(!autostart_on) {
+                    note(&e);
+                }
+                false
+            }
+            Command::OpenConfig => {
+                app.settings.ensure_exists(&app.config);
+                open_in_editor(app.settings.path());
+                false
+            }
+            Command::UndoLastChange => {
+                match app.settings.undo() {
+                    Ok(from) => note(&format!("settings restored from {from}")),
+                    Err(e) => note(&e),
+                }
+                false
+            }
+            Command::Quit => true,
+            Command::None => false,
+        }
+    })
+}
+
+/// A NUL-terminated UTF-16 path.
+///
+/// `std::os::windows` does not exist when this crate is type-checked on Linux,
+/// so the conversion is behind a cfg. Windows paths really are UTF-16, hence
+/// `encode_wide` there rather than a lossy round-trip through `String`.
+#[cfg(windows)]
+fn wide_path(path: &std::path::Path) -> Vec<u16> {
+    use std::os::windows::ffi::OsStrExt;
+    path.as_os_str()
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect()
+}
+
+#[cfg(not(windows))]
+fn wide_path(path: &std::path::Path) -> Vec<u16> {
+    path.to_string_lossy()
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect()
+}
+
+/// Open the config in whatever the user's `.toml` association is. Uses the
+/// shell rather than hard-coding an editor.
+fn open_in_editor(path: &std::path::Path) {
+    let file = wide_path(path);
+    let verb: Vec<u16> = "open\0".encode_utf16().collect();
+    unsafe {
+        ShellExecuteW(
+            std::ptr::null_mut(),
+            verb.as_ptr(),
+            file.as_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            SW_SHOWNORMAL,
+        );
+    }
+}
+
 impl App {
     fn apply(&mut self, actions: Vec<Action>) {
         for action in actions {
@@ -251,13 +397,24 @@ impl App {
     /// in the worst case — and drops the accent into the wrong window.
     fn replace(&mut self, backspaces: u8, text: &str) {
         match self.menu_origin.take() {
-            Some(origin) if origin.still_current() => inject::replace(backspaces, text),
-            Some(_) => {
-                // Silently doing nothing is the right call: the alternative is
-                // destroying text in a window the user never pointed us at.
-                note("target moved while the menu was open; nothing was inserted");
-            }
-            None => {}
+            Some(origin) => match origin.still_current() {
+                Ok(()) => {
+                    debug("committing into the original target");
+                    inject::replace(backspaces, text);
+                }
+                Err(reason) => {
+                    // Refusing beats destroying text in a window the user never
+                    // pointed us at — but this is also the most likely thing to
+                    // misfire, so say so loudly enough to be diagnosable.
+                    note(&format!(
+                        "nothing inserted: {reason} while the menu was open. \
+                         If this happens every time, run with --debug and open an issue."
+                    ));
+                    debug(&format!("origin at open: {origin:?}"));
+                    debug(&format!("focus now:      {}", focus::describe()));
+                }
+            },
+            None => debug("commit with no recorded origin; ignored"),
         }
     }
 
@@ -287,9 +444,19 @@ impl App {
         }
     }
 
-    /// Suspend the machine while an excluded application is in front, or
-    /// while the focused control looks like a password box.
+    /// Suspend the machine while an excluded application is in front, while a
+    /// fullscreen game or presentation is running, or while the focused control
+    /// looks like a password box.
     fn refresh_suspension(&mut self) {
+        // Never re-evaluate while a menu is on screen. Suspending mid-flight
+        // resets the machine, so the next keypress — the digit the user is
+        // pressing to choose a candidate — gets forwarded and typed as a plain
+        // character instead of selecting anything. The menu is already open;
+        // let the user finish with it.
+        if self.machine.is_menu_open() {
+            return;
+        }
+
         let hwnd = unsafe { GetForegroundWindow() };
         let mut pid: u32 = 0;
         unsafe { GetWindowThreadProcessId(hwnd, &mut pid) };
@@ -304,7 +471,17 @@ impl App {
         // Checked every key-down rather than cached: focus moves between
         // controls inside one window without the foreground window changing,
         // which is exactly how you get from a username box to a password box.
-        let excluded = self.excluded_app || focus::focused_field_is_password();
+        let password = focus::focused_field_is_password();
+        let fullscreen = self.config.pause_in_games && focus::should_stand_down();
+        let excluded = self.excluded_app || password || fullscreen;
+        if excluded != self.machine.is_suspended() {
+            debug(&format!(
+                "suspended={excluded} (excluded-app={} password-field={password} \
+                 fullscreen-or-presenting={fullscreen}) {}",
+                self.excluded_app,
+                focus::describe()
+            ));
+        }
         let actions = self.machine.set_suspended(excluded);
         for action in actions {
             if let Action::HideMenu = action {

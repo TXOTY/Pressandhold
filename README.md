@@ -20,7 +20,7 @@ the letter you already pressed and pick from what appears.
 **[Security](SECURITY.md)** ·
 **[Architecture](docs/ARCHITECTURE.md)**
 
-> **v0.1.0-beta.1.** The behaviour is tested and the Windows backend has been
+> **v0.1.0-beta.2.** The behaviour is tested and the Windows backend has been
 > through a security review, but hardly anyone has run it yet. Read
 > [SECURITY.md](SECURITY.md) before you do — this program reads every keystroke,
 > and you should know exactly what it does with them.
@@ -72,7 +72,8 @@ That last row is the one improvement over the original.
 | `pah-cli` — the `pah` command | Working |
 | `pah-win` — Windows daemon | Builds and runs; barely used |
 | Linux IBus/Fcitx5 engine | Designed, not started |
-| Tray icon, installer, code signing | Not built |
+| Tray icon, start-with-Windows | Working |
+| Installer, code signing | Not built |
 
 Known rough edges are listed honestly in [CHANGELOG.md](CHANGELOG.md) and on the
 [setup page](https://__SITE__/#status). Terminals are the worst of them.

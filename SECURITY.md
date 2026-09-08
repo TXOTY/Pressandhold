@@ -44,6 +44,7 @@ We suppress this where Windows lets us detect a password field:
 | Terminals at a `sudo` or SSH prompt | **No** — echo-off is invisible from outside the process |
 | UAC prompts, lock screen, Ctrl+Alt+Del, Windows Hello | Not applicable — these run on the secure desktop, where the hook is never called |
 | Any elevated window | Not applicable — UIPI blocks the hook |
+| Fullscreen games and presentations | Stood down entirely (`SHQueryUserNotificationState`) |
 
 A `false` from our check means *unknown*, not *safe*. Full coverage needs UI
 Automation focus events, which is tracked as an open issue.
@@ -97,9 +98,15 @@ cannot sit waiting to commit into whatever you focus next.
   competitive games.
 - **Antivirus and SmartScreen** will flag an unsigned binary that hooks the
   keyboard, and they are not wrong to. Builds are not yet code-signed.
-- **There is no tray icon yet.** The daemon is the console window; close it to
-  stop it. Until a tray icon exists, that is the only off switch, and its
-  absence is a real usability and safety gap.
+- **The tray icon is the off switch.** Right-click it to turn the accent menu
+  off or quit entirely. It also shows the current mode in its tooltip, so
+  "is this thing doing anything right now?" is answerable at a glance. If the
+  tray fails to load, the daemon says so and keeps running — `pah set false`
+  still works, and closing the console window still stops it.
+- **`--debug` never logs keystrokes.** It reports window handles, focused
+  control classes, and the decisions the hook made. The promise above has no
+  debug-mode exemption, and the one place it would have been tempting — saying
+  which character failed to commit — deliberately prints the reason instead.
 
 ## Verifying a build
 

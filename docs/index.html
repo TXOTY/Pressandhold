@@ -47,7 +47,7 @@
       "applicationCategory": "UtilitiesApplication",
       "applicationSubCategory": "Keyboard utility",
       "operatingSystem": "Windows 10, Windows 11",
-      "softwareVersion": "0.1.0-beta.1",
+      "softwareVersion": "0.1.0-beta.2",
       "url": "https://__SITE__/",
       "downloadUrl": "https://github.com/__REPO__/releases",
       "codeRepository": "https://github.com/__REPO__",
@@ -592,14 +592,14 @@ footer a { color: var(--ink-soft); }
 <section class="hero">
   <div class="wrap hero__grid">
     <div>
-      <p class="badge"><span class="status-dot" aria-hidden="true"></span> v0.1.0-beta.1 · Windows</p>
+      <p class="badge"><span class="status-dot" aria-hidden="true"></span> v0.1.0-beta.2 · Windows</p>
       <h1>Hold a key.<br>Get the <em>accents</em>.</h1>
       <p class="lede">macOS has done this since 2011: hold <kbd>a</kbd> and a little menu of
         à á â ä appears. Windows never picked it up. This is that behaviour,
         rebuilt — free, open source, and about 400 KB.</p>
       <div class="cta-row">
-        <a class="btn btn--primary" href="https://github.com/__REPO__/releases/latest">Download the beta</a>
-        <a class="btn btn--ghost" href="https://github.com/__REPO__">Read the source</a>
+        <a class="btn btn--primary" href="https://github.com/TXOTY/pressandhold/releases/latest">Download the beta</a>
+        <a class="btn btn--ghost" href="https://github.com/TXOTY/pressandhold">Read the source</a>
       </div>
       <p style="margin-top:1.4rem;font-size:.875rem;color:var(--ink-faint)">
         Windows 10 and 11, 64-bit. Linux is designed but not yet built —
@@ -667,11 +667,11 @@ footer a { color: var(--ink-soft); }
       <li>
         <h3>Get the binaries</h3>
         <p><strong>Download:</strong> grab <code>pressandhold-windows-x64.zip</code> from the
-          <a href="https://github.com/__REPO__/releases/latest">latest release</a> and unzip it
+          <a href="https://github.com/TXOTY/pressandhold/releases/latest">latest release</a> and unzip it
           somewhere permanent — <code>C:\Tools\pressandhold</code> is fine. Verify the checksum
           against <code>SHA256SUMS.txt</code> in the same release.</p>
         <p><strong>Or build it:</strong> install <a href="https://rustup.rs">rustup</a>, then:</p>
-<pre><code>git clone https://github.com/TXOTY/pressandhold.git
+<pre><code>git clone https://github.com/TXOTY/pressandhold          
 cd pressandhold
 cargo build --release
 <span class="c"># binaries land in target\release\</span></code></pre>
@@ -691,9 +691,10 @@ cargo build --release
         <p>Double-click <code>pressandhold.exe</code>, or run it from a terminal. It prints its
           version, its config path and the current mode, then sits there.</p>
 <pre><code>.\pressandhold.exe</code></pre>
-        <p><strong>That console window is the program.</strong> There is no tray icon yet, so
-          closing the window is how you stop it. Do not run it as administrator — it
-          will refuse, on purpose.</p>
+        <p>A tray icon appears. Right-click it to turn the accent menu on or off, switch
+          on <strong>Start with Windows</strong>, edit your settings, undo your last change,
+          or quit. Its tooltip always says which mode you are in.</p>
+        <p>Do not run it as administrator — it will refuse, on purpose.</p>
       </li>
 
       <li>
@@ -738,12 +739,23 @@ cargo build --release
 hold-ms = 500             <span class="c"># how long before the menu opens</span>
 wrap-selection = false    <span class="c"># arrow keys wrap at the ends</span>
 menu-timeout-ms = 5000    <span class="c"># close an abandoned menu</span>
+pause-in-games = true     <span class="c"># stand down in fullscreen games</span>
 tables = ["us"]           <span class="c"># or ["us", "extended"]</span>
-excluded-apps = ["some-game.exe"]</code></pre>
-    <p><code>excluded-apps</code> is the important one. Held keys mean movement, not text, in
-      games, and <code>a</code> and <code>s</code> are both accent keys — so add anything where
-      a popup appearing mid-match would be unwelcome. Run
-      <code>pah table us</code> to see every candidate list.</p>
+excluded-apps = ["some-game.exe"]
+
+[bindings]
+e = ["é", "è", "ê"]       <span class="c"># just the three you actually use</span>
+a = []                    <span class="c"># no menu on a — it repeats normally</span></code></pre>
+    <p>Or from a terminal, without editing anything:</p>
+<pre><code>pah bind e é è ê     <span class="c"># set your own list, in order</span>
+pah bind a off       <span class="c"># no menu on that key</span>
+pah unbind e         <span class="c"># back to the built-in list</span>
+pah bindings         <span class="c"># what you have customised</span></code></pre>
+    <p><strong>Changed something and it made things worse?</strong>
+      <code>pah undo</code> steps back to the settings you had before your last change, and
+      <code>pah history</code> lists every saved version. The tray menu has the same thing.
+      You should never be stuck with an edit you can't reverse.</p>
+    <p>Run <code>pah table us</code> to see every candidate list.</p>
   </div>
 </section>
 
@@ -793,17 +805,19 @@ excluded-apps = ["some-game.exe"]</code></pre>
   <div class="wrap prose">
     <p class="eyebrow">Honest status</p>
     <h2>What works and what doesn't</h2>
-    <p>This is <code>0.1.0-beta.1</code>. The behaviour is covered by tests and the Windows
+    <p>This is <code>0.1.0-beta.2</code>. The behaviour is covered by tests and the Windows
       backend has been through a security review, but almost nobody has used it yet.</p>
     <div class="table-scroll">
       <table>
         <thead><tr><th scope="col">Piece</th><th scope="col">State</th></tr></thead>
         <tbody>
           <tr><td>Accent menu, mode switching, exclusions</td><td>Working</td></tr>
+          <tr><td>Tray icon, start with Windows, custom bindings, undo</td><td>Working</td></tr>
+          <tr><td>Games and presentations</td><td>Stands down automatically while fullscreen</td></tr>
           <tr><td>Notepad, WordPad, Office</td><td>Should be the happy path</td></tr>
           <tr><td>Browsers and Electron apps</td><td>Works, but the popup follows your mouse — they publish no caret position</td></tr>
           <tr><td>Terminals</td><td>Rough. Backspace means something else at a shell prompt</td></tr>
-          <tr><td>Tray icon, installer, autostart</td><td>Not built</td></tr>
+          <tr><td>Installer, code signing</td><td>Not built</td></tr>
           <tr><td>Non-US keyboard layouts</td><td>One file each — none written yet</td></tr>
           <tr><td>Linux</td><td>Designed, not started</td></tr>
         </tbody>
@@ -878,10 +892,19 @@ excluded-apps = ["some-game.exe"]</code></pre>
 
     <details>
       <summary>Does it work in games?</summary>
-      <p>Turn it off there. Holding <kbd>a</kbd> and <kbd>s</kbd> means movement, not
-        text, and kernel anti-cheat treats keyboard hooks as an automation vector — you
-        can be flagged. Add the executable to <code>excluded-apps</code>, or run
-        <code>pah set false</code> before you play.</p>
+      <p>It gets out of the way on its own. Any fullscreen game puts Windows into a
+        state the shell reports, and pressandhold stands down completely while that is
+        true — no popup, no swallowed key repeat, so holding <kbd>a</kbd> or <kbd>e</kbd>
+        behaves exactly as the game expects. The same applies while you are presenting
+        or screen-sharing.</p>
+      <p>For windowed or borderless games, where Windows does not report a fullscreen
+        state, add the executable to <code>excluded-apps</code> — or switch off the two
+        keys that matter with <code>pah bind a off</code> and <code>pah bind s off</code>,
+        which leaves accents working everywhere else.</p>
+      <p>One thing that is not solved by any of this: kernel anti-cheat (EAC, BattlEye,
+        Vanguard) treats a program that hooks the keyboard as an automation vector, and
+        you can be flagged for running one at all. If you play anything competitive, quit
+        it from the tray before you launch.</p>
     </details>
 
     <details>

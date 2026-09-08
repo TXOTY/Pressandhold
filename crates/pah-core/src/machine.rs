@@ -90,6 +90,10 @@ impl Machine {
         }
     }
 
+    pub fn is_suspended(&self) -> bool {
+        self.suspended
+    }
+
     pub fn is_menu_open(&self) -> bool {
         matches!(self.state, State::Menu { .. })
     }
