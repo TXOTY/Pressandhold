@@ -12,3 +12,6 @@ Cargo.lock.orig
 /_to_delete/
 *.tar.gz
 *.zip
+
+# Reports written by scripts/shakedown.ps1
+/shakedown-*.md

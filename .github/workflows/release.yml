@@ -18,17 +18,61 @@ jobs:
       - run: cargo test --locked -p pah-core -p pah-cli
       - run: cargo build --locked --release --workspace
 
-      - name: Stage and checksum
+      - name: Stage
         shell: pwsh
         run: |
           New-Item -ItemType Directory dist | Out-Null
           Copy-Item target/release/pressandhold.exe dist/
           Copy-Item target/release/pah.exe dist/
           Copy-Item README.md, SECURITY.md, CHANGELOG.md, LICENSE-MIT, LICENSE-APACHE dist/
-          Get-FileHash dist/*.exe -Algorithm SHA256 |
-            ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } |
-            Set-Content dist/SHA256SUMS.txt
           Compress-Archive -Path dist/* -DestinationPath pressandhold-windows-x64.zip
+
+      # Pinned rather than relying on whatever the runner image happens to
+      # ship: Inno Setup's directive syntax changes between majors, and a
+      # release build is the worst place to discover that.
+      - name: Install Inno Setup
+        run: choco install innosetup --version=6.2.2 -y --no-progress
+
+      - name: Build the installer
+        shell: pwsh
+        run: |
+          $version = "${{ github.ref_name }}" -replace '^v',''
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" `
+              /DAppVersion=$version installer\pressandhold.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed" }
+          Get-ChildItem dist\*.exe | ForEach-Object { Write-Host $_.Name }
+
+      # A wizard nobody has run is not a deliverable. Install it silently,
+      # check the files landed and the app starts, then uninstall and check it
+      # cleaned up after itself — including the autostart entry, which left
+      # behind would have Windows launching a deleted exe every sign-in.
+      - name: Smoke-test the installer
+        shell: pwsh
+        run: |
+          $setup = (Get-ChildItem dist\pressandhold-setup-*.exe)[0].FullName
+          Start-Process $setup -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/TASKS=autostart' -Wait
+          $installed = "$env:LOCALAPPDATA\Programs\pressandhold\pressandhold.exe"
+          if (-not (Test-Path $installed)) { throw "pressandhold.exe was not installed" }
+          if (-not (Test-Path "$env:LOCALAPPDATA\Programs\pressandhold\pah.exe")) { throw "pah.exe was not installed" }
+          $run = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name pressandhold -ErrorAction SilentlyContinue
+          if (-not $run) { throw "the autostart task did not write its Run entry" }
+          & "$env:LOCALAPPDATA\Programs\pressandhold\pah.exe" get
+          if ($LASTEXITCODE -ne 0) { throw "pah.exe did not run after install" }
+
+          $uninst = "$env:LOCALAPPDATA\Programs\pressandhold\unins000.exe"
+          Start-Process $uninst -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait
+          Start-Sleep -Seconds 5
+          if (Test-Path $installed) { throw "uninstall left the executable behind" }
+          $left = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name pressandhold -ErrorAction SilentlyContinue
+          if ($left) { throw "uninstall left an autostart entry pointing at a deleted exe" }
+          Write-Host "installer round-trip OK"
+
+      - name: Checksums
+        shell: pwsh
+        run: |
+          Get-FileHash dist/*.exe, pressandhold-windows-x64.zip -Algorithm SHA256 |
+            ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } |
+            Set-Content SHA256SUMS.txt
 
       # Ties the binary to this repo, commit and workflow. Verifiable by anyone
       # with `gh attest verify`. Not a substitute for code signing, but it is
@@ -43,5 +87,6 @@ jobs:
           prerelease: ${{ contains(github.ref_name, 'beta') || contains(github.ref_name, 'rc') }}
           body_path: CHANGELOG.md
           files: |
+            dist/pressandhold-setup-*.exe
             pressandhold-windows-x64.zip
-            dist/SHA256SUMS.txt
+            SHA256SUMS.txt

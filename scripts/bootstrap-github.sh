@@ -18,15 +18,44 @@ SITE="${2:-${OWNER}.github.io/${NAME}}"
 SITE="${SITE#https://}"
 SITE="${SITE%/}"
 
-# Windows installs Python as `python`, not `python3`. Find whichever exists so
-# this runs the same in Git Bash on Windows as it does on Linux and macOS.
-PY="$(command -v python3 || command -v python || true)"
-if [ -z "$PY" ]; then
-  echo "Python is needed to rebuild the site's security header, but neither" >&2
-  echo "python3 nor python is on PATH. Install Python and run this again." >&2
+# Windows installs Python as `python`, not `python3`, and often has several
+# versions with an old one first on PATH. The site scripts use `list[str]`
+# annotations and so need 3.9 or newer; picking the first interpreter that
+# merely exists produces `TypeError: 'type' object is not subscriptable` from
+# inside a script the person running this did not write and has no reason to
+# debug. Find one that is actually new enough, and say so plainly if there
+# isn't one.
+# An array, not a string: the winner may be two words (`py -3`) or a path with
+# a space in it (`/c/Program Files/...`), and neither survives a bare "$PY".
+PY=()
+VERSION_OK='import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)'
+for candidate in python3 python; do
+  path="$(command -v "$candidate" || true)"
+  [ -n "$path" ] || continue
+  if "$path" -c "$VERSION_OK" 2>/dev/null; then
+    PY=("$path")
+    break
+  fi
+done
+# The Windows launcher can produce a newer one when PATH cannot.
+if [ ${#PY[@]} -eq 0 ] && command -v py >/dev/null 2>&1; then
+  if py -3 -c "$VERSION_OK" 2>/dev/null; then
+    PY=(py -3)
+  fi
+fi
+if [ ${#PY[@]} -eq 0 ]; then
+  echo "Python 3.9 or newer is needed to rebuild the site's security header." >&2
+  echo "Found:" >&2
+  for candidate in python3 python; do
+    path="$(command -v "$candidate" || true)"
+    if [ -n "$path" ]; then
+      echo "  $candidate -> $path ($("$path" --version 2>&1))" >&2
+    fi
+  done
+  echo "Install a newer Python, or put one earlier on PATH, and run this again." >&2
   exit 1
 fi
-
+echo "==> Using ${PY[*]} ($("${PY[@]}" --version 2>&1))"
 
 echo "==> Filling in placeholders for ${REPO} (pages at ${SITE})"
 # __REPO__ and __SITE__ are placeholders so the tree can live anywhere until it
@@ -35,11 +64,16 @@ echo "==> Filling in placeholders for ${REPO} (pages at ${SITE})"
 # This script excludes itself. Bash reads a script incrementally as it runs, so
 # rewriting it in place mid-execution can corrupt what runs next — and the
 # placeholders it would rewrite are the ones inside these very sed expressions.
+# DEPLOYING.md is skipped for a different reason: it *documents* the
+# placeholders ("bootstrap-github.sh rewrites __REPO__ and __SITE__"), so
+# substituting them there rewrites the instructions into a sentence about
+# this one specific host, and the next person cannot tell what to pass.
 SELF="./scripts/bootstrap-github.sh"
+SKIP="./DEPLOYING.md"
 grep -rl -e '__REPO__' -e '__SITE__' \
   --exclude-dir=.git --exclude-dir=target . |
   while read -r f; do
-    [ "$f" = "$SELF" ] && continue
+    case "$f" in "$SELF"|"$SKIP") continue ;; esac
     sed -i.bak -e "s|__REPO__|${REPO}|g" -e "s|__SITE__|${SITE}|g" "$f"
     rm -f "$f.bak"
   done
@@ -49,7 +83,7 @@ rm -f Cargo.toml.bak
 echo "==> Regenerating the CSP header for the site"
 # The CSP names each inline script by hash, so it has to be rebuilt whenever
 # the page changes — including the placeholder substitution just done above.
-"$PY" scripts/csp-headers.py
+"${PY[@]}" scripts/csp-headers.py
 
 echo "==> Verifying before publishing"
 cargo fmt --check
@@ -89,11 +123,11 @@ if git remote get-url origin >/dev/null 2>&1; then
   fi
 
   git add -A
-  git diff --cached --quiet || git commit -m "pressandhold 0.1.0-beta.1"
+  git diff --cached --quiet || git commit -m "pressandhold ${VERSION}"
   git push -u origin "HEAD:${BRANCH}"
 else
   git add -A
-  git diff --cached --quiet || git commit -m "pressandhold 0.1.0-beta.1"
+  git diff --cached --quiet || git commit -m "pressandhold ${VERSION}"
 
   echo "==> Creating the repository"
   gh repo create "$REPO" --public --source=. --remote=origin --push \
@@ -228,18 +262,18 @@ The hook should read cached state and return a verdict, nothing more. Everything
 moves behind a \`PostMessage\` to the existing message loop, with foreground and focus
 state maintained by a \`SetWinEventHook\` on another thread."
 
-issue "Add a tray icon with a visible off switch" "good first issue,help wanted,windows" \
-"There is no tray icon, so the console window *is* the program and closing it is the only
-way to stop it. Nothing tells the user that.
+issue "Run without a console window, and give diagnostics somewhere to go" "good first issue,help wanted,windows" "The tray icon landed in 0.1.0-beta.3, so there is now a visible, discoverable off
+switch — which for software that installs a global keyboard hook is a **security**
+feature, not a convenience.
 
-For software that installs a global keyboard hook, a visible and discoverable off switch
-is a **security** feature, not a convenience: a user must be able to see at a glance that
-it is running and stop it in one click.
+The other half is still missing. The daemon is built as a console application, so a
+console window is still part of the program and closing it still stops it.
 
-Wanted: a tray icon showing the current mode, a menu with Accent menu / Repeat character /
-Open config / Quit, and a \`#![windows_subsystem = \"windows\"]\` build so it stops needing a
-console at all. Note that diagnostics currently go to stderr — see \`app::note\` — and will
-need somewhere else to go."
+Wanted: a \`#![windows_subsystem = \"windows\"]\` build so it needs no console at all.
+The blocker is that diagnostics go to stderr today — see \`app::note\` in
+\`crates/pah-win/src/app.rs\` — and with no console attached they would go nowhere.
+They need a destination first: a log file under \`%LOCALAPPDATA%\`, the event log, or a
+tray balloon for the few a user should actually see."
 
 issue "Shake down the Windows daemon in real applications" "windows,help wanted" \
 "The daemon builds and runs, but it has had very little real use. Known-different
@@ -294,4 +328,4 @@ echo "  Site:   https://${SITE}/"
 echo "  Repo:   https://github.com/${REPO}"
 echo
 echo "Next: pin the layout-verification issue, then tag the release:"
-echo "  git tag v0.1.0-beta.1 && git push origin v0.1.0-beta.1"
+echo "  git tag \"v${VERSION}\" && git push origin \"v${VERSION}\""

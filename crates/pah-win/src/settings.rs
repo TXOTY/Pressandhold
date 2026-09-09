@@ -118,7 +118,10 @@ impl Settings {
         // Snapshot the current state first, so undo is itself undoable.
         snapshot(&self.path)?;
         write_atomically(&self.path, &text)?;
-        self.last_modified = modified(&self.path);
+        // Deliberately do NOT refresh `last_modified` here. The daemon reloads
+        // by comparing it against the file's mtime, so stamping it now would
+        // mean the restored settings sit on disk while the old ones stay live —
+        // the user is told "restored" and nothing changes.
         Ok(newest
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())

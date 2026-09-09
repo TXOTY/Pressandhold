@@ -1,0 +1,40 @@
+What you are about to install
+=============================
+
+pressandhold watches every key you press. It has to: the only way to notice
+that you are holding a key down is to see every key event on the system. That
+makes it, structurally, the same shape as a keylogger, and you deserve to know
+that before you click Next rather than after.
+
+What it does with what it sees:
+
+  * Nothing is logged, saved, or sent anywhere. There is no network code in
+    the program at all - no telemetry, no update check, no crash reporter.
+  * It reads and writes exactly one file, its own settings, in
+    %APPDATA%\pressandhold.
+  * The most it ever holds is a single character - the letter you are
+    currently holding down.
+
+You can check all of that from outside with Process Monitor, and the full
+source is public. There is a longer write-up in SECURITY.md, which this
+installer puts in the Start menu.
+
+What it does NOT protect you from:
+
+  * It sees your passwords as you type them. It does not keep them, but if you
+    hold an accent key inside a password box it will draw a small popup showing
+    that letter. We suppress this in classic Windows password fields and keep
+    the popup out of screen recordings, but browsers and terminals do not tell
+    us enough to detect every case.
+
+Two more things worth knowing:
+
+  * This installer is not code-signed, so Windows SmartScreen will have warned
+    you already. That warning is doing its job. If you would rather not trust a
+    binary from a stranger, the project builds from source in about ninety
+    seconds and the instructions are on the website.
+  * Anti-cheat software treats keyboard hooks as an automation risk. Quit
+    pressandhold from its tray icon before playing anything competitive.
+
+Nothing here needs administrator rights. It installs into your own user folder,
+and you can remove it from Settings > Apps like anything else.

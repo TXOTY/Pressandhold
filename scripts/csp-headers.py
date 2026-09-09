@@ -76,7 +76,7 @@ def build(hashes: list[str]) -> str:
 
 
 def main() -> int:
-    html = HTML.read_text()
+    html = HTML.read_text(encoding="utf-8")
     hashes = script_hashes(html)
     if not hashes:
         print("no inline scripts found — has the page changed shape?", file=sys.stderr)
@@ -84,7 +84,7 @@ def main() -> int:
     wanted = build(hashes)
     check = "--check" in sys.argv
     if check:
-        current = OUT.read_text() if OUT.exists() else ""
+        current = OUT.read_text(encoding="utf-8") if OUT.exists() else ""
         if current != wanted:
             print(
                 "docs/_headers is out of date with docs/index.html.\n"
@@ -94,7 +94,8 @@ def main() -> int:
             return 1
         print(f"docs/_headers matches the page ({len(hashes)} inline scripts)")
         return 0
-    OUT.write_text(wanted)
+    with OUT.open("w", encoding="utf-8", newline="\n") as fh:
+        fh.write(wanted)
     print(f"wrote {OUT} ({len(hashes)} script hashes)")
     return 0
 

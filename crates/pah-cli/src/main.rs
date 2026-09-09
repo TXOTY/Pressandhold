@@ -85,8 +85,14 @@ fn run(argv: &[&str]) -> Result<String, String> {
         }
         ["reset"] => {
             let path = config_path().ok_or("could not work out where the config lives")?;
+            // Snapshot first. Reset is the most destructive command here, so it
+            // is the one that most needs to be reversible with `pah undo`.
+            snapshot()?;
             match std::fs::remove_file(&path) {
-                Ok(()) => Ok(format!("removed {}", path.display())),
+                Ok(()) => Ok(format!(
+                    "removed {}\nBack to defaults. `pah undo` restores what you had.",
+                    path.display()
+                )),
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                     Ok("already at defaults".to_string())
                 }

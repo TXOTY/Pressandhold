@@ -90,6 +90,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+      # The Windows backend's own tests. They cannot run in the Linux
+      # type-check job — that one cannot link against USER32 — so this is the
+      # only place they execute at all.
+      - run: cargo test --locked -p pah-win
       # The whole workspace, not just pah-win: shipping the hook without
       # `pah.exe` would give people a global keyboard hook and no off switch.
       - run: cargo build --locked --release --workspace
@@ -100,3 +104,17 @@ jobs:
             target/release/pressandhold.exe
             target/release/pah.exe
           if-no-files-found: error
+
+      # The installer script cannot be compiled anywhere but Windows, so this
+      # is the only thing standing between a typo in the .iss and a failed
+      # release build. Pinned so a new Inno major cannot change the syntax
+      # under us.
+      - name: Install Inno Setup
+        run: choco install innosetup --version=6.2.2 -y --no-progress
+      - name: Compile the installer
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item target/release/pressandhold.exe, target/release/pah.exe dist/
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /DAppVersion=0.0.0-ci installer\pressandhold.iss
+          if ($LASTEXITCODE -ne 0) { throw "the installer script does not compile" }

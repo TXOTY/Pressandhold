@@ -119,8 +119,9 @@ fn is_elevated() -> bool {
 
 /// Two instances would each open a menu and each inject on commit — two
 /// backspaces and two accents, so one extra character deleted from the
-/// document every single time. With no tray icon and no window, double-clicking
-/// the exe twice is an easy mistake to make.
+/// document every single time. The tray icon makes a running instance visible,
+/// but it does not prevent one: autostart and a double-click on the exe land
+/// in exactly this case.
 fn claim_single_instance() -> bool {
     unsafe {
         let name: Vec<u16> = "Local\\pressandhold-singleton\0".encode_utf16().collect();

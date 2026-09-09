@@ -390,21 +390,8 @@ fn an_open_menu_reports_its_timeout_deadline() {
     assert_eq!(m.pending_hold_deadline(), Some(5_600));
 }
 
-/// A candidate list can only be empty if someone builds a Machine by hand,
-/// but this runs inside a keyboard hook compiled with panic = "abort": an
-/// out-of-bounds index there kills the hook and the user's keyboard goes
-/// strange with no explanation. Degrade instead of panicking.
-#[test]
-fn an_empty_candidate_list_cannot_panic_the_hook() {
-    let mut t = AccentTable::new();
-    // Bypasses the parser's non-empty check on purpose.
-    t.merge_toml("schema = 1\n[candidates]\na = [\"x\"]")
-        .unwrap();
-    let mut m = Machine::new(Config::default(), t);
-    down(&mut m, VK_A, KeySym::Char('a'), 0);
-    tick(&mut m, 600);
-    // Digit far past the end, then Enter — neither may panic.
-    down(&mut m, VK_1 + 8, KeySym::Char('9'), 700);
-    let r = down(&mut m, VK_RETURN, KeySym::Enter, 800);
-    assert_eq!(r.verdict, Verdict::Swallow);
-}
+// The "empty candidate list" defence lives in `machine.rs`'s own unit tests
+// instead of here: `State` is private to the crate, and the public API cannot
+// build a Menu with no candidates (see `unconstructible_states` there). A test
+// at this level can only assert the invariant that makes it unreachable, which
+// `tests/table.rs` already does.

@@ -16,11 +16,11 @@ the letter you already pressed and pick from what appears.
 ```
 
 **[Download the beta](../../releases/latest)** ·
-**[Setup guide](https://__SITE__/)** ·
+**[Setup guide](https://pressandhold.anthonyacevedo.dev/)** ·
 **[Security](SECURITY.md)** ·
 **[Architecture](docs/ARCHITECTURE.md)**
 
-> **v0.1.0-beta.2.** The behaviour is tested and the Windows backend has been
+> **v0.1.0-beta.3.** The behaviour is tested and the Windows backend has been
 > through a security review, but hardly anyone has run it yet. Read
 > [SECURITY.md](SECURITY.md) before you do — this program reads every keystroke,
 > and you should know exactly what it does with them.
@@ -39,11 +39,11 @@ Holding the key you already pressed asks you to memorise nothing.
 
 ## Install
 
-Windows 10 or 11, 64-bit. Full walkthrough at **[__SITE__](https://__SITE__/)**.
+Windows 10 or 11, 64-bit. Full walkthrough at **[pressandhold.anthonyacevedo.dev](https://pressandhold.anthonyacevedo.dev/)**.
 
 ```powershell
 # Build it yourself — about 90 seconds, and you never have to trust a binary
-git clone https://github.com/__REPO__
+git clone https://github.com/TXOTY/pressandhold
 cd pressandhold
 cargo build --release
 
@@ -73,10 +73,11 @@ That last row is the one improvement over the original.
 | `pah-win` — Windows daemon | Builds and runs; barely used |
 | Linux IBus/Fcitx5 engine | Designed, not started |
 | Tray icon, start-with-Windows | Working |
-| Installer, code signing | Not built |
+| Installer (per-user, no admin) | Working |
+| Code signing | Not done — SmartScreen will warn |
 
 Known rough edges are listed honestly in [CHANGELOG.md](CHANGELOG.md) and on the
-[setup page](https://__SITE__/#status). Terminals are the worst of them.
+[setup page](https://pressandhold.anthonyacevedo.dev/#status). Terminals are the worst of them.
 
 ## Help wanted
 

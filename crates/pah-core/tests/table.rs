@@ -74,6 +74,23 @@ fn a_newer_schema_is_rejected_rather_than_half_read() {
     assert!(t.is_empty());
 }
 
+/// The invariant the state machine's bounds checks lean on: a key in a table
+/// file always has at least one candidate, so an open menu always has
+/// something in it. Rejected at parse time rather than tolerated downstream.
+#[test]
+fn an_empty_candidate_list_is_rejected_at_parse_time() {
+    let mut t = AccentTable::new();
+    let err = t
+        .merge_toml(
+            "schema = 1
+[candidates]
+a = []",
+        )
+        .unwrap_err();
+    assert!(err.to_string().contains("empty candidate list"));
+    assert!(t.candidates('a').is_none());
+}
+
 #[test]
 fn multi_character_keys_are_rejected() {
     let mut t = AccentTable::new();

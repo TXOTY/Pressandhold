@@ -16,7 +16,7 @@ Run:               python3 scripts/verify-page.py
 """
 import http.server, re, socketserver, threading, functools, pathlib, sys
 
-hdrs = pathlib.Path("docs/_headers").read_text()
+hdrs = pathlib.Path("docs/_headers").read_text(encoding="utf-8")
 CSP = re.search(r"Content-Security-Policy: (.+)", hdrs).group(1).strip()
 EXTRA = {}
 for line in hdrs.splitlines():

@@ -1,5 +1,78 @@
 # Changelog
 
+## 0.1.0-beta.3
+
+### Added
+
+- **An installer.** `pressandhold-setup-<version>.exe`, built with Inno Setup.
+  It installs **per-user and never asks for administrator**, which is not a
+  stylistic choice: the daemon refuses to run elevated, and a conventional
+  Program Files wizard would hand its own elevation to the app it launches at
+  the end — producing an installer that appears to work and a program that
+  will not start. Optional tasks for autostart, `pah` on PATH, and a desktop
+  shortcut. The uninstaller stops the daemon, removes the autostart entry
+  (a Run key pointing at a deleted exe would have Windows launching nothing
+  every sign-in) and asks before touching your settings.
+- CI compiles the installer on every pull request and the release build
+  installs it silently, checks the files and registry entry landed, runs
+  `pah get`, uninstalls, and checks it cleaned up after itself.
+- **The first tests for the Windows backend.** `Focus::still_current` — the
+  guard that decides whether a Backspace is safe to send — had its comparison
+  split out from the capture it was welded to, and now has nine tests covering
+  it, including the deliberate leniency where an app stops publishing a caret
+  mid-menu. They run on the Windows CI job; the Linux type-check job cannot
+  link against USER32 and so cannot run them.
+- **`scripts/shakedown.ps1`**, for the parts that only exist on a real desktop.
+  It checks what a machine can check by itself — that `pah` bind/undo
+  round-trips, that `pah reset` is undoable, that the autostart Run value
+  points at a file that is actually there — and walks through the rest one
+  item at a time: each tray entry, autostart appearing in Task Manager, a
+  capital A, and a fullscreen game. It backs up your settings first and puts
+  them back afterwards, and writes a report to paste into an issue.
+
+### Fixed
+
+- **The hook-path hardening claimed in beta.1 had not actually been applied.**
+  A reformat moved the code between writing the patch and applying it, the
+  replacement silently matched nothing, and the tests did not cover those
+  lines. `machine.rs` still had an `unreachable!` and two direct slice indexes
+  on a path compiled with `panic = "abort"`. Applied for real this time.
+- **The test that was supposed to cover that hardening did not.** It claimed to
+  "bypass the parser's non-empty check" while building a one-element list, and
+  exercised a path that was already bounds-checked — it passed identically with
+  the hardening reverted. An empty candidate list turns out to be unreachable
+  through the public API (the parser rejects one, and an empty override removes
+  the key instead), so the real coverage now lives inside the crate where the
+  private `State` can be built directly. Reverting either fix now fails four
+  tests, at the two lines that were actually unsafe.
+- **The tray's "Undo my last settings change" restored the file but the daemon
+  kept running the old settings**, because the undo stamped the file's new
+  mtime and the reload check compares against exactly that. The user was told
+  it worked and nothing changed.
+- **`pah reset` is now undoable.** It was the one destructive command that did
+  not snapshot first.
+- Removed a function whose only purpose was to keep two unused imports alive.
+- `ARCHITECTURE.md` no longer lists the tray icon and autostart as deliberately
+  not done, and `claim_single_instance` no longer explains itself by saying
+  there is no tray icon.
+- **`scripts/csp-headers.py` could not run on Windows at all.** It read the
+  page with the locale encoding, so on a CP1252 machine it died on the first
+  non-ASCII byte — in a script `bootstrap-github.sh` is meant to call from Git
+  Bash on Windows. Reading and writing are now explicitly UTF-8, and the
+  header is written with LF endings to match `.gitattributes`.
+- **`bootstrap-github.sh` picked the first Python it found**, which on a
+  machine with 3.8 first on PATH failed with `TypeError: 'type' object is not
+  subscriptable` from inside a script the person running it did not write. It
+  now looks for 3.9 or newer, falls back to the Windows `py` launcher, and
+  says what it found if there is nothing suitable.
+- `bootstrap-github.sh` no longer rewrites the placeholders inside
+  `DEPLOYING.md`, which documents them — substituting there turned the
+  instructions into a sentence about one specific host. Its commit message and
+  suggested tag are read from `Cargo.toml` rather than hardcoded, having been
+  three releases stale, and its seed issue asking for a tray icon now asks for
+  the half that is still missing: a build with no console window, and
+  somewhere for diagnostics to go.
+
 ## 0.1.0-beta.2
 
 ### Fixed

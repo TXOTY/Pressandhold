@@ -124,8 +124,7 @@ simply implements it as "replace the preedit".
 
 ## Things deliberately not done in v0.1
 
-- No tray icon, no installer, no autostart. A single binary you run.
-- No per-application tables.
+- No per-application accent tables.
 - No mouse interaction with the popup — keyboard only, like macOS.
 - No IME/preedit awareness on Windows. Holding a vowel while composing CJK
   text will misbehave.

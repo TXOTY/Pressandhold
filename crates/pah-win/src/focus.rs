@@ -78,7 +78,18 @@ impl Focus {
     /// Electron, Qt), a mouse click that moves the caret *within the same
     /// control* is undetectable. That is documented in SECURITY.md.
     pub fn still_current(&self) -> Result<(), &'static str> {
-        let now = Focus::capture();
+        self.compare_to(&Focus::capture())
+    }
+
+    /// The decision half of [`Focus::still_current`], against a supplied
+    /// snapshot rather than the live desktop.
+    ///
+    /// Separated so it can be tested at all. [`Focus::capture`] needs a real
+    /// foreground window, a real focused control and a real caret, none of
+    /// which exist on a CI runner — but the rules above are the part that can
+    /// actually be got wrong, and getting them wrong is what sends a Backspace
+    /// into the wrong window.
+    pub fn compare_to(&self, now: &Focus) -> Result<(), &'static str> {
         if self.foreground != now.foreground {
             return Err("the foreground window changed");
         }
@@ -221,4 +232,117 @@ unsafe fn gui_thread_info(foreground: HWND) -> Option<GUITHREADINFO> {
         return None;
     }
     Some(info)
+}
+
+#[cfg(test)]
+mod tests {
+    //! Tests for [`Focus::compare_to`] — the guard that decides whether a
+    //! Backspace is safe to send.
+    //!
+    //! This is the one piece of `pah-win` that is pure comparison and needs no
+    //! Windows API at all, so it is the one piece that can be covered. The
+    //! `HWND`s below are never dereferenced; they stand in for window handles
+    //! only as identities to compare.
+
+    use super::Focus;
+    use windows_sys::Win32::Foundation::HWND;
+
+    fn hwnd(n: usize) -> HWND {
+        n as HWND
+    }
+
+    fn focus(fg: usize, owner: usize, caret: Option<(i32, i32)>) -> Focus {
+        Focus {
+            foreground: hwnd(fg),
+            caret_owner: hwnd(owner),
+            caret,
+        }
+    }
+
+    #[test]
+    fn nothing_moved_is_safe_to_commit() {
+        let f = focus(1, 2, Some((10, 20)));
+        assert_eq!(f.compare_to(&f), Ok(()));
+    }
+
+    #[test]
+    fn a_different_foreground_window_refuses() {
+        let before = focus(1, 2, Some((10, 20)));
+        let after = focus(9, 2, Some((10, 20)));
+        assert_eq!(
+            before.compare_to(&after),
+            Err("the foreground window changed")
+        );
+    }
+
+    #[test]
+    fn focus_moving_to_another_control_refuses() {
+        let before = focus(1, 2, Some((10, 20)));
+        let after = focus(1, 7, Some((10, 20)));
+        assert_eq!(
+            before.compare_to(&after),
+            Err("keyboard focus moved to another control")
+        );
+    }
+
+    #[test]
+    fn a_moved_caret_refuses() {
+        let before = focus(1, 2, Some((10, 20)));
+        let after = focus(1, 2, Some((10, 44)));
+        assert_eq!(before.compare_to(&after), Err("the text cursor moved"));
+    }
+
+    /// The documented leniency, and the reason this function is worth testing:
+    /// an app that stops publishing a caret between the menu opening and the
+    /// choice being made has not moved. Treating it as a move refuses a good
+    /// commit, which the user experiences as the feature not working.
+    #[test]
+    fn a_caret_that_stops_being_published_is_not_a_move() {
+        let before = focus(1, 2, Some((10, 20)));
+        let after = focus(1, 2, None);
+        assert_eq!(before.compare_to(&after), Ok(()));
+    }
+
+    #[test]
+    fn a_caret_that_appears_late_is_not_a_move() {
+        let before = focus(1, 2, None);
+        let after = focus(1, 2, Some((10, 20)));
+        assert_eq!(before.compare_to(&after), Ok(()));
+    }
+
+    /// Chromium, Electron and Qt never publish one. The window checks still
+    /// apply; the caret check simply has nothing to compare.
+    #[test]
+    fn two_snapshots_without_a_caret_compare_on_the_windows_alone() {
+        assert_eq!(focus(1, 2, None).compare_to(&focus(1, 2, None)), Ok(()));
+        assert_eq!(
+            focus(1, 2, None).compare_to(&focus(1, 3, None)),
+            Err("keyboard focus moved to another control")
+        );
+    }
+
+    /// When several things moved at once, the message names the outermost one.
+    /// It is what `--debug` prints, and "the foreground window changed" is the
+    /// useful half of "everything changed".
+    #[test]
+    fn the_outermost_change_is_the_one_reported() {
+        let before = focus(1, 2, Some((10, 20)));
+        let after = focus(9, 8, Some((30, 40)));
+        assert_eq!(
+            before.compare_to(&after),
+            Err("the foreground window changed")
+        );
+    }
+
+    /// A null handle is what `capture` stores when there is no focused control
+    /// at all. It must compare like any other handle, not match everything.
+    #[test]
+    fn a_null_caret_owner_is_still_an_identity() {
+        let before = focus(1, 0, None);
+        assert_eq!(before.compare_to(&focus(1, 0, None)), Ok(()));
+        assert_eq!(
+            before.compare_to(&focus(1, 2, None)),
+            Err("keyboard focus moved to another control")
+        );
+    }
 }

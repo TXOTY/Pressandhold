@@ -6,7 +6,7 @@
 
 <title>pressandhold — hold a key for accents on Windows</title>
 <meta name="description" content="Hold a key on Windows and get the macOS accent menu: à á â ä. A free, open-source recreation of ApplePressAndHoldEnabled for Windows, with Linux planned. No accent codes, no character map.">
-<link rel="canonical" href="https://__SITE__/">
+<link rel="canonical" href="https://pressandhold.anthonyacevedo.dev/">
 <meta name="robots" content="index, follow, max-image-preview:large">
 <meta name="theme-color" content="#2F6FED">
 <meta name="color-scheme" content="light dark">
@@ -15,16 +15,16 @@
 <meta property="og:site_name" content="pressandhold">
 <meta property="og:title" content="pressandhold — hold a key for accents on Windows">
 <meta property="og:description" content="The macOS press-and-hold accent menu, recreated for Windows. Free and open source. Linux next.">
-<meta property="og:url" content="https://__SITE__/">
+<meta property="og:url" content="https://pressandhold.anthonyacevedo.dev/">
 <meta property="og:locale" content="en">
-<meta property="og:image" content="https://__SITE__/og.png">
+<meta property="og:image" content="https://pressandhold.anthonyacevedo.dev/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="The accent menu open over the word caf, with á highlighted as the second option.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="pressandhold — hold a key for accents on Windows">
 <meta name="twitter:description" content="The macOS press-and-hold accent menu, recreated for Windows. Free and open source.">
-<meta name="twitter:image" content="https://__SITE__/og.png">
+<meta name="twitter:image" content="https://pressandhold.anthonyacevedo.dev/og.png">
 <meta name="twitter:image:alt" content="The accent menu open over the word caf, with á highlighted as the second option.">
 
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
@@ -47,10 +47,10 @@
       "applicationCategory": "UtilitiesApplication",
       "applicationSubCategory": "Keyboard utility",
       "operatingSystem": "Windows 10, Windows 11",
-      "softwareVersion": "0.1.0-beta.2",
-      "url": "https://__SITE__/",
-      "downloadUrl": "https://github.com/__REPO__/releases",
-      "codeRepository": "https://github.com/__REPO__",
+      "softwareVersion": "0.1.0-beta.3",
+      "url": "https://pressandhold.anthonyacevedo.dev/",
+      "downloadUrl": "https://github.com/TXOTY/pressandhold/releases",
+      "codeRepository": "https://github.com/TXOTY/pressandhold",
       "programmingLanguage": "Rust",
       "license": "https://spdx.org/licenses/MIT.html",
       "isAccessibleForFree": true,
@@ -592,7 +592,7 @@ footer a { color: var(--ink-soft); }
 <section class="hero">
   <div class="wrap hero__grid">
     <div>
-      <p class="badge"><span class="status-dot" aria-hidden="true"></span> v0.1.0-beta.2 · Windows</p>
+      <p class="badge"><span class="status-dot" aria-hidden="true"></span> v0.1.0-beta.3 · Windows</p>
       <h1>Hold a key.<br>Get the <em>accents</em>.</h1>
       <p class="lede">macOS has done this since 2011: hold <kbd>a</kbd> and a little menu of
         à á â ä appears. Windows never picked it up. This is that behaviour,
@@ -665,13 +665,18 @@ footer a { color: var(--ink-soft); }
 
     <ol class="steps">
       <li>
-        <h3>Get the binaries</h3>
-        <p><strong>Download:</strong> grab <code>pressandhold-windows-x64.zip</code> from the
-          <a href="https://github.com/TXOTY/pressandhold/releases/latest">latest release</a> and unzip it
-          somewhere permanent — <code>C:\Tools\pressandhold</code> is fine. Verify the checksum
-          against <code>SHA256SUMS.txt</code> in the same release.</p>
+        <h3>Get it</h3>
+        <p><strong>The installer:</strong> download
+          <code>pressandhold-setup-&lt;version&gt;.exe</code> from the
+          <a href="https://github.com/TXOTY/pressandhold/releases/latest">latest release</a> and run it.
+          It installs into your own user folder and <strong>never asks for administrator</strong> —
+          this program does not need it, and a keyboard utility that demands it should make you
+          suspicious. Uninstall from Settings → Apps like anything else.</p>
+        <p><strong>Or the plain files:</strong> <code>pressandhold-windows-x64.zip</code> from the
+          same release, unzipped somewhere permanent. Check it against
+          <code>SHA256SUMS.txt</code>.</p>
         <p><strong>Or build it:</strong> install <a href="https://rustup.rs">rustup</a>, then:</p>
-<pre><code>git clone https://github.com/TXOTY/pressandhold          
+<pre><code>git clone https://github.com/TXOTY/pressandhold
 cd pressandhold
 cargo build --release
 <span class="c"># binaries land in target\release\</span></code></pre>
@@ -680,16 +685,19 @@ cargo build --release
       <li>
         <h3>Expect a SmartScreen warning</h3>
         <p>The builds are not code-signed yet, and Windows is right to be suspicious of an
-          unsigned program that hooks the keyboard. If you downloaded rather than built,
-          this is the moment to decide whether you trust it — the
-          <a href="#security">security section</a> is there to help you decide, not to
-          talk you past it.</p>
+          unsigned program that hooks the keyboard. An unsigned <em>installer</em> gets the
+          strongest warning of all, which is fair: an installer is exactly the shape malware
+          likes to take.</p>
+        <p>This is the moment to decide whether you trust it. The
+          <a href="#security">security section</a> exists to help you decide, not to talk you
+          past it — and if the answer is no, building from source takes ninety seconds and
+          requires trusting nobody.</p>
       </li>
 
       <li>
         <h3>Run the daemon</h3>
-        <p>Double-click <code>pressandhold.exe</code>, or run it from a terminal. It prints its
-          version, its config path and the current mode, then sits there.</p>
+        <p>The installer offers to start it for you and to start it when you sign in. If you
+          took the zip instead, double-click <code>pressandhold.exe</code>.</p>
 <pre><code>.\pressandhold.exe</code></pre>
         <p>A tray icon appears. Right-click it to turn the accent menu on or off, switch
           on <strong>Start with Windows</strong>, edit your settings, undo your last change,
@@ -718,10 +726,11 @@ cargo build --release
 
       <li>
         <h3>Start it with Windows (optional)</h3>
-        <p>Press <kbd>Win</kbd>+<kbd>R</kbd>, run <code>shell:startup</code>, and put a
-          shortcut to <code>pressandhold.exe</code> in the folder that opens.</p>
-        <p>Hold off on this until you have used it for a few days. It is a beta, and you
-          want to be able to remember what you started.</p>
+        <p>Tick it in the installer, or turn it on later from the tray icon. Either way it is
+          a per-user setting, so it also appears in Task Manager → Startup where you can
+          switch it off without going through us.</p>
+        <p>Worth holding off until you have used it for a few days. It is a beta, and you want
+          to remember what you started.</p>
       </li>
     </ol>
   </div>
@@ -797,7 +806,7 @@ pah bindings         <span class="c"># what you have customised</span></code></p
     <p>Kernel anti-cheat treats keyboard hooks as an automation vector, so don't run it
       while playing competitive games. The full write-up, including what a security
       review found and what is still open, is in
-      <a href="https://github.com/__REPO__/blob/main/SECURITY.md">SECURITY.md</a>.</p>
+      <a href="https://github.com/TXOTY/pressandhold/blob/main/SECURITY.md">SECURITY.md</a>.</p>
   </div>
 </section>
 
@@ -805,7 +814,7 @@ pah bindings         <span class="c"># what you have customised</span></code></p
   <div class="wrap prose">
     <p class="eyebrow">Honest status</p>
     <h2>What works and what doesn't</h2>
-    <p>This is <code>0.1.0-beta.2</code>. The behaviour is covered by tests and the Windows
+    <p>This is <code>0.1.0-beta.3</code>. The behaviour is covered by tests and the Windows
       backend has been through a security review, but almost nobody has used it yet.</p>
     <div class="table-scroll">
       <table>
@@ -938,9 +947,9 @@ pah bindings         <span class="c"># what you have customised</span></code></p
     <p style="margin:0">Free software under MIT or Apache-2.0. Built by people who kept
       reaching for a key that wasn't there.</p>
     <p style="margin:0">
-      <a href="https://github.com/__REPO__">Source</a> ·
-      <a href="https://github.com/__REPO__/blob/main/SECURITY.md">Security</a> ·
-      <a href="https://github.com/__REPO__/issues">Issues</a>
+      <a href="https://github.com/TXOTY/pressandhold">Source</a> ·
+      <a href="https://github.com/TXOTY/pressandhold/blob/main/SECURITY.md">Security</a> ·
+      <a href="https://github.com/TXOTY/pressandhold/issues">Issues</a>
     </p>
   </div>
 </footer>

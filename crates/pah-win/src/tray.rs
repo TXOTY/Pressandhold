@@ -6,7 +6,7 @@
 //! it in one click, without hunting through Task Manager. Until this existed,
 //! closing the console window was the only way to stop it and nothing said so.
 
-use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
+use windows_sys::Win32::Foundation::{HWND, LPARAM, POINT};
 use windows_sys::Win32::UI::Shell::{
     Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY,
     NOTIFYICONDATAW,
@@ -178,7 +178,3 @@ impl Drop for Tray {
         }
     }
 }
-
-/// Silences an unused-import warning on the non-Windows type-check build.
-#[allow(dead_code)]
-fn _unused(_: WPARAM, _: LRESULT) {}

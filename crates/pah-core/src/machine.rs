@@ -155,15 +155,18 @@ impl Machine {
             ..
         } = &mut self.state
         else {
-            unreachable!("checked by caller");
+            // Unreachable given the caller's match — but this runs inside a
+            // low-level keyboard hook built with `panic = "abort"`, where a
+            // panic kills the process mid-keystroke and the user's keyboard
+            // just goes strange with no message. Degrade instead of asserting.
+            return Response::forward();
         };
         let len = candidates.len();
 
         // Digit selection: 1..9 pick directly, matching macOS.
         if let KeySym::Char(c @ '1'..='9') = key.sym {
             let idx = (c as usize) - ('1' as usize);
-            if idx < len {
-                let text = candidates[idx].clone();
+            if let Some(text) = candidates.get(idx).cloned() {
                 self.state = State::Idle;
                 return Response::swallow()
                     .with(Action::HideMenu)
@@ -187,7 +190,10 @@ impl Machine {
                 Response::swallow().with(Action::MoveSelection { selected: next })
             }
             KeySym::Enter | KeySym::Space => {
-                let text = candidates[*selected].clone();
+                let Some(text) = candidates.get(*selected).cloned() else {
+                    self.state = State::Idle;
+                    return Response::swallow().with(Action::HideMenu);
+                };
                 self.state = State::Idle;
                 Response::swallow()
                     .with(Action::HideMenu)
@@ -289,5 +295,124 @@ fn step(selected: usize, len: usize, forward: bool, wrap: bool) -> usize {
         (true, false) => (selected + 1).min(len - 1),
         (false, true) => (selected + len - 1) % len,
         (false, false) => selected.saturating_sub(1),
+    }
+}
+
+#[cfg(test)]
+mod unconstructible_states {
+    //! Coverage for the defensive branches in [`Machine::on_key_down_in_menu`].
+    //!
+    //! These branches cannot be reached through the public API. `State` is
+    //! private, and the only route into `State::Menu` is [`Machine::on_tick`],
+    //! which fills `candidates` from [`AccentTable::candidates`] — which never
+    //! yields an empty slice, because `merge_toml` rejects an empty list and
+    //! `apply_overrides` *removes* the key rather than storing one. `selected`
+    //! starts at 0 and only moves through `step`, which stays inside `0..len`.
+    //!
+    //! The branches stay in anyway: this code runs inside a low-level keyboard
+    //! hook built with `panic = "abort"`, where an out-of-bounds index takes
+    //! the whole process down mid-keystroke and the user's keyboard simply
+    //! stops behaving, with nothing on screen to say why. That is worth a
+    //! bounds check. But "defends against the impossible" is a claim like any
+    //! other, so these tests reach past the public API and actually run it.
+
+    use super::*;
+
+    fn machine() -> Machine {
+        Machine::new(Config::default(), AccentTable::new())
+    }
+
+    fn key(code: u32, sym: KeySym) -> KeyEvent {
+        KeyEvent::new(code, sym)
+    }
+
+    /// Put the machine in a Menu state the public API cannot produce.
+    fn with_menu(candidates: &[&str], selected: usize) -> Machine {
+        let mut m = machine();
+        m.state = State::Menu {
+            code: 0x41,
+            candidates: candidates.iter().map(|s| s.to_string()).collect(),
+            selected,
+            opened_at: 0,
+        };
+        m
+    }
+
+    #[test]
+    fn enter_on_an_empty_menu_closes_it_instead_of_panicking() {
+        let mut m = with_menu(&[], 0);
+        let r = m.handle(Event::KeyDown {
+            key: key(0x0D, KeySym::Enter),
+            at: 100,
+        });
+        assert_eq!(r.verdict, Verdict::Swallow);
+        // Closed, and crucially no Replace action with nothing to replace by.
+        assert_eq!(r.actions, vec![Action::HideMenu]);
+        assert_eq!(m.state, State::Idle);
+    }
+
+    #[test]
+    fn space_on_an_empty_menu_closes_it_instead_of_panicking() {
+        let mut m = with_menu(&[], 0);
+        let r = m.handle(Event::KeyDown {
+            key: key(0x20, KeySym::Space),
+            at: 100,
+        });
+        assert_eq!(r.actions, vec![Action::HideMenu]);
+        assert_eq!(m.state, State::Idle);
+    }
+
+    /// `selected` past the end of a non-empty list — the other way the commit
+    /// path could have indexed out of bounds.
+    #[test]
+    fn enter_with_a_stale_selection_closes_the_menu() {
+        let mut m = with_menu(&["à", "á"], 7);
+        let r = m.handle(Event::KeyDown {
+            key: key(0x0D, KeySym::Enter),
+            at: 100,
+        });
+        assert_eq!(r.verdict, Verdict::Swallow);
+        assert_eq!(r.actions, vec![Action::HideMenu]);
+        assert_eq!(m.state, State::Idle);
+    }
+
+    #[test]
+    fn a_digit_on_an_empty_menu_is_ignored_and_the_menu_stays() {
+        let mut m = with_menu(&[], 0);
+        let r = m.handle(Event::KeyDown {
+            key: key(0x31, KeySym::Char('1')),
+            at: 100,
+        });
+        assert_eq!(r.verdict, Verdict::Swallow);
+        assert!(r.actions.is_empty());
+        assert!(
+            m.is_menu_open(),
+            "an ignored keystroke must not close the menu"
+        );
+    }
+
+    #[test]
+    fn arrows_on_an_empty_menu_do_not_move_or_panic() {
+        for sym in [KeySym::Left, KeySym::Right] {
+            let mut m = with_menu(&[], 0);
+            let r = m.handle(Event::KeyDown {
+                key: key(0x25, sym),
+                at: 100,
+            });
+            assert_eq!(r.verdict, Verdict::Swallow);
+            assert!(r.actions.is_empty());
+            assert!(m.is_menu_open());
+        }
+    }
+
+    /// The `let ... else` guard at the top of `on_key_down_in_menu`. Its caller
+    /// has already matched `State::Menu`, so only a direct call can get here.
+    #[test]
+    fn the_menu_handler_forwards_when_called_without_a_menu() {
+        let mut m = machine();
+        assert_eq!(m.state, State::Idle);
+        let r = m.on_key_down_in_menu(key(0x0D, KeySym::Enter), 100);
+        assert_eq!(r.verdict, Verdict::Forward);
+        assert!(r.actions.is_empty());
     }
 }

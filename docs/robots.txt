@@ -6,4 +6,4 @@ Allow: /
 Disallow: /ARCHITECTURE.md
 Disallow: /CONTRIBUTING.md
 
-Sitemap: https://__SITE__/sitemap.xml
+Sitemap: https://pressandhold.anthonyacevedo.dev/sitemap.xml
