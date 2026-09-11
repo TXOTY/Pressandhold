@@ -78,7 +78,8 @@ impl Focus {
     /// Electron, Qt), a mouse click that moves the caret *within the same
     /// control* is undetectable. That is documented in SECURITY.md.
     pub fn still_current(&self) -> Result<(), &'static str> {
-        self.compare_to(&Focus::capture())
+        let now = Focus::capture();
+        self.compare_to(&now)
     }
 
     /// The decision half of [`Focus::still_current`], against a supplied

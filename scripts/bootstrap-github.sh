@@ -17,6 +17,7 @@ NAME="${REPO##*/}"
 SITE="${2:-${OWNER}.github.io/${NAME}}"
 SITE="${SITE#https://}"
 SITE="${SITE%/}"
+VERSION="$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1)"
 
 # Windows installs Python as `python`, not `python3`, and often has several
 # versions with an old one first on PATH. The site scripts use `list[str]`
